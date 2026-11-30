@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
+import { useTiendaActiva } from '../context/TiendaActivaContext';
 import { getProducts } from '../api/products';
 import {
   createSale,
@@ -22,11 +23,24 @@ import {
 } from '../api/sales';
 import { getToken } from '../storage/token';
 import { colors, componentStyles, fontFamily, fontSize, iconSize, radius, shadows, space } from '../theme';
-import { Header, Badge, PrimaryCTA, TableCard, TableRow } from '../components';
+import { Header, Badge, PrimaryCTA, TableCard, TableRow, SelectorTiendaActiva } from '../components';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 type Mode = 'manual' | 'excel';
-type Product = { id: number; producto: string; marca: string; modelo: string; codigoFabrica: string; codigoOem?: string; precioMayor?: number; precio1?: number; costo?: number; stockTotal?: number };
+type Product = {
+  id: number;
+  producto: string;
+  marca: string;
+  modelo: string;
+  codigoFabrica: string;
+  codigoOem?: string;
+  precioMayor?: number;
+  precio1?: number;
+  costo?: number;
+  stockTotal?: number;
+  stockByLocation?: Record<number, number>;
+  stockLocationDetails?: Array<{ locationId: number; cantidad: number }>;
+};
 type Payment = { metodo: string; monto: number };
 type PickedFile = { uri: string; name: string; type: string };
 
@@ -55,6 +69,8 @@ const validateName = (value: string): boolean => {
 export default function VentaMayorScreen() {
   const navigation = useNavigation();
   const { user } = useAuth();
+  const { tiendaId: tiendaActivaId } = useTiendaActiva();
+  const tiendaIdEfectiva = user?.tiendaId ?? tiendaActivaId ?? null;
   const [mode, setMode] = useState<Mode>('manual');
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
@@ -122,13 +138,13 @@ export default function VentaMayorScreen() {
         setProducts([]);
         return;
       }
-      setProducts(await getProducts({}, token));
+      setProducts(await getProducts({ locationId: tiendaIdEfectiva ?? undefined }, token));
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'No se pudo cargar el catálogo', 'error');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tiendaIdEfectiva]);
 
   useEffect(() => { void loadProducts(); }, [loadProducts]);
 
@@ -138,22 +154,35 @@ export default function VentaMayorScreen() {
     return products.filter((product) => [product.producto, product.marca, product.modelo, product.codigoFabrica, product.codigoOem].some((value) => value?.toLowerCase().includes(query)));
   }, [products, search]);
 
+  const stockForStore = useCallback((product?: Product): number => {
+    if (!product || !tiendaIdEfectiva) return 0;
+    return (
+      product.stockByLocation?.[tiendaIdEfectiva] ??
+      product.stockLocationDetails?.find((loc) => loc.locationId === tiendaIdEfectiva)?.cantidad ??
+      0
+    );
+  }, [tiendaIdEfectiva]);
+
   const total = useMemo(() => cart.reduce((sum, item) => sum + item.cantidad * item.precio, 0), [cart]);
   const previewTotal = preview?.total ?? 0;
   const activeTotal = mode === 'manual' ? total : previewTotal;
   const paid = payments.reduce((sum, payment) => sum + payment.monto, 0);
   const hasPaymentMismatch = Math.abs(paid - activeTotal) > 0.01;
-  const hasStockError = cart.some((item) => item.cantidad > (products.find((product) => product.id === item.productId)?.stockTotal ?? 0));
+  const hasStockError = cart.some((item) => item.cantidad > stockForStore(products.find((product) => product.id === item.productId)));
   const hasClientErrors = Object.keys(clientErrors).length > 0;
   const requiresFacturaFields = requiresInvoice && (!clientName || !clientCiNit);
-  const canSubmitManual = mode === 'manual' && cart.length > 0 && !hasStockError && !hasPaymentMismatch && !hasClientErrors && !requiresFacturaFields;
-  const canSubmitExcel = mode === 'excel' && !!file && preview?.ok === true && preview.items.length > 0 && !hasPaymentMismatch;
+  const canSubmitManual = tiendaIdEfectiva !== null && mode === 'manual' && cart.length > 0 && !hasStockError && !hasPaymentMismatch && !hasClientErrors && !requiresFacturaFields;
+  const canSubmitExcel = tiendaIdEfectiva !== null && mode === 'excel' && !!file && preview?.ok === true && preview.items.length > 0 && !hasPaymentMismatch;
   const canSubmit = canSubmitManual || canSubmitExcel;
 
   function addProduct(product: Product) {
-    const available = product.stockTotal ?? 0;
+    if (!tiendaIdEfectiva) {
+      showToast('Primero elige la tienda desde donde estás vendiendo.', 'error');
+      return;
+    }
+    const available = stockForStore(product);
     if (available < 1) {
-      showToast(`${product.producto} no tiene stock disponible.`, 'error');
+      showToast(`${product.producto} no tiene stock disponible en esta tienda.`, 'error');
       return;
     }
     setCart((current) => {
@@ -169,7 +198,7 @@ export default function VentaMayorScreen() {
   function changeQuantity(productId: number, delta: number) {
     setCart((current) => current.flatMap((item) => {
       if (item.productId !== productId) return [item];
-      const available = products.find((product) => product.id === productId)?.stockTotal ?? 0;
+      const available = stockForStore(products.find((product) => product.id === productId));
       const quantity = Math.min(available, item.cantidad + delta);
       return quantity > 0 ? [{ ...item, cantidad: quantity }] : [];
     }));
@@ -202,6 +231,10 @@ export default function VentaMayorScreen() {
   }
 
   async function submitSale() {
+    if (!tiendaIdEfectiva) {
+      showToast('Selecciona una tienda antes de confirmar la venta.', 'error');
+      return;
+    }
     if (mode === 'manual' && (cart.length === 0 || hasStockError)) {
       showToast('Agrega productos válidos y verifica el stock.', 'error');
       return;
@@ -234,7 +267,7 @@ export default function VentaMayorScreen() {
     try {
       const token = await getToken();
       const client = clientName ? { nombre: clientName, ciNit: clientCiNit || undefined, celular: clientPhone || undefined } : undefined;
-      const meta = { cliente: client, requiereFactura: requiresInvoice, lugarEntrega: deliveryPlace || undefined, paraQuien: forWhom || undefined, locationId: user?.tiendaId ?? undefined, pagos: payments };
+      const meta = { cliente: client, requiereFactura: requiresInvoice, lugarEntrega: deliveryPlace || undefined, paraQuien: forWhom || undefined, locationId: tiendaIdEfectiva, pagos: payments };
       const sale = mode === 'manual' ? await createSale({ tipo: 'mayor', items: cart, ...meta }, token ?? '') : await importExcel(file!, meta, token ?? '');
       setLastSaleId(sale.id);
       setCart([]);
@@ -258,6 +291,12 @@ export default function VentaMayorScreen() {
             <Text style={styles.toastText}>{toast.message}</Text>
           </View>
         )}
+        <SelectorTiendaActiva />
+        {!tiendaIdEfectiva && (
+          <View style={[styles.toast, styles.toastError]}>
+            <Text style={styles.toastText}>Elegí una tienda activa para ver el stock de esa sede y confirmar ventas.</Text>
+          </View>
+        )}
         <View style={styles.modeRow}>
           <Pressable style={[styles.modeButton, mode === 'manual' && styles.modeActive]} onPress={() => setMode('manual')}><Ionicons name="cart" size={iconSize.md} color={mode === 'manual' ? colors.white : colors.primary} /><Text style={[styles.modeText, mode === 'manual' && styles.modeTextActive]}>Manual</Text></Pressable>
           <Pressable style={[styles.modeButton, mode === 'excel' && styles.modeActive]} onPress={() => setMode('excel')}><Ionicons name="document-text" size={iconSize.md} color={mode === 'excel' ? colors.white : colors.primary} /><Text style={[styles.modeText, mode === 'excel' && styles.modeTextActive]}>Excel</Text></Pressable>
@@ -267,11 +306,14 @@ export default function VentaMayorScreen() {
           <View style={styles.panel}>
             <Text style={styles.sectionTitle}>Agregar productos</Text>
             <TextInput style={componentStyles.inputBase} value={search} onChangeText={setSearch} placeholder="Nombre, marca, OEM o código fábrica" placeholderTextColor={colors.textPlaceholder} />
-            {loading ? <ActivityIndicator color={colors.primary} style={styles.loader} /> : filteredProducts.slice(0, 12).map((product) => (
-              <Pressable key={product.id} style={styles.productRow} onPress={() => addProduct(product)}>
-                <View style={styles.flex}><Text style={styles.productName}>{product.producto}</Text><Text style={styles.muted}>{product.marca} {product.modelo} · {product.codigoFabrica}</Text></View><Badge variant={(product.stockTotal ?? 0) > 0 ? 'success' : 'danger'} size="sm">{product.stockTotal ?? 0}</Badge><Ionicons name="add-circle" size={iconSize.lg} color={colors.primary} />
-              </Pressable>
-            ))}
+            {loading ? <ActivityIndicator color={colors.primary} style={styles.loader} /> : filteredProducts.slice(0, 12).map((product) => {
+              const stockSede = stockForStore(product);
+              return (
+                <Pressable key={product.id} style={styles.productRow} onPress={() => addProduct(product)}>
+                  <View style={styles.flex}><Text style={styles.productName}>{product.producto}</Text><Text style={styles.muted}>{product.marca} {product.modelo} · {product.codigoFabrica}</Text></View><Badge variant={stockSede > 0 ? 'success' : 'danger'} size="sm">{stockSede}</Badge><Ionicons name="add-circle" size={iconSize.lg} color={colors.primary} />
+                </Pressable>
+              );
+            })}
           </View>
         ) : (
           <View style={styles.panel}>

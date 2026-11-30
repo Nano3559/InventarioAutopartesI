@@ -214,7 +214,8 @@ export default function SalesScreen({ initialSaleId }: SalesScreenProps) {
   );
 
   const change = totalPagado - total;
-  const canSubmit = cart.length > 0 && payments.length > 0 && Math.abs(totalPagado - total) < 0.01
+  const canSubmit = tiendaIdEfectiva !== null
+    && cart.length > 0 && payments.length > 0 && Math.abs(totalPagado - total) < 0.01
     && Object.keys(clientErrors).length === 0
     && !(requiereFactura && (!cliente.nombre || !cliente.ciNit));
   const hasStockViolation = cart.some((item) => {
@@ -397,6 +398,10 @@ export default function SalesScreen({ initialSaleId }: SalesScreenProps) {
   };
 
   const handleSubmit = async () => {
+    if (!tiendaIdEfectiva) {
+      showToast('Selecciona una tienda antes de confirmar la venta', 'error');
+      return;
+    }
     if (!canSubmitFinal) return;
 
     if (cliente.nombre && !validateName(cliente.nombre)) {
@@ -422,7 +427,7 @@ export default function SalesScreen({ initialSaleId }: SalesScreenProps) {
         requiereFactura,
         lugarEntrega: lugarEntrega || undefined,
         paraQuien: paraQuien || undefined,
-        locationId: tiendaIdEfectiva ?? undefined,
+        locationId: tiendaIdEfectiva,
       };
       const token = await getToken();
       if (!token) throw new Error('No hay sesión activa');
