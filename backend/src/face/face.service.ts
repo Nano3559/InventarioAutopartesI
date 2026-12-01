@@ -443,24 +443,22 @@ export class FaceService implements OnModuleInit {
    */
   async estado() {
     let modelo: {
-      ruta: string | null;
       disponible: boolean;
       cargada: boolean;
       detalle: string | null;
     };
     try {
+      this.rutaModelo();
       modelo = {
-        ruta: this.rutaModelo(),
         disponible: true,
         cargada: this.sesion !== undefined,
         detalle: null,
       };
-    } catch (err) {
+    } catch {
       modelo = {
-        ruta: null,
         disponible: false,
         cargada: false,
-        detalle: (err as Error).message,
+        detalle: 'Modelo facial no disponible en el servidor.',
       };
     }
 
@@ -488,7 +486,6 @@ export class FaceService implements OnModuleInit {
       },
       detector: {
         nombre: NOMBRE_MODELO_SCRFD,
-        ruta: rutaDetector,
         disponible: rutaDetector !== null,
         alineacion: true,
       },
@@ -499,7 +496,7 @@ export class FaceService implements OnModuleInit {
    * Carga las sesiones de ArcFace y SCRFD a pedido y devuelve cuánto tardó.
    */
   async warmup() {
-    const ruta = this.rutaModelo();
+    this.rutaModelo();
     const yaEstabaCargada = this.sesion !== undefined;
     const t0 = Date.now();
     await Promise.all([
@@ -507,7 +504,6 @@ export class FaceService implements OnModuleInit {
       FaceDetector.obtenerSesion(this.config.get<string>('SCRFD_MODEL')),
     ]);
     return {
-      ruta,
       yaEstabaCargada,
       ms: Date.now() - t0,
       rostrosEnIndice: this.indice.size,
