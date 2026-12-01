@@ -18,6 +18,7 @@ import { useTiendaActiva } from '../context/TiendaActivaContext';
 import { getProductByBarcode, getProducts } from '../api/products';
 import type { Product } from '../types/product';
 import { createSale, getNotaVenta, updateSale, getSale, type SaleItem, type SaleInput, type Sale } from '../api/sales';
+import { mensajeErrorFinanciero } from '../utils/errorFinanciero';
 import { getToken } from '../storage/token';
 import {
   colors,
@@ -92,6 +93,7 @@ export default function SalesScreen({ initialSaleId }: SalesScreenProps) {
   const [lugarEntrega, setLugarEntrega] = useState('');
   const [paraQuien, setParaQuien] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [searchFocused, setSearchFocused] = useState(false);
   const [lastSaleId, setLastSaleId] = useState<number | null>(null);
@@ -417,6 +419,8 @@ export default function SalesScreen({ initialSaleId }: SalesScreenProps) {
       return;
     }
 
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const input: SaleInput = {
@@ -452,12 +456,10 @@ export default function SalesScreen({ initialSaleId }: SalesScreenProps) {
         setLugarEntrega('');
         setParaQuien('');
       }
-    } catch (e: any) {
-      console.error('Error creando venta:', e);
-      console.error('Error status:', e.status);
-      console.error('Error data:', e.data);
-      showToast(e.message || 'No se pudo procesar la venta', 'error');
+    } catch (e: unknown) {
+      showToast(mensajeErrorFinanciero(e, 'venta'), 'error');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 import {
   ActivityIndicator,
@@ -21,6 +21,7 @@ import {
   type SaleItem,
   type WholesalePreviewResult,
 } from '../api/sales';
+import { mensajeErrorFinanciero } from '../utils/errorFinanciero';
 import { getToken } from '../storage/token';
 import { colors, componentStyles, fontFamily, fontSize, iconSize, radius, shadows, space } from '../theme';
 import { Header, Badge, PrimaryCTA, TableCard, TableRow, SelectorTiendaActiva } from '../components';
@@ -86,6 +87,7 @@ export default function VentaMayorScreen() {
   const [preview, setPreview] = useState<WholesalePreviewResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
+  const workingRef = useRef(false);
   const [lastSaleId, setLastSaleId] = useState<number | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [clientErrors, setClientErrors] = useState<{ nombre?: string; ciNit?: string; celular?: string }>({});
@@ -263,6 +265,8 @@ export default function VentaMayorScreen() {
       showToast('Celular inválido: 8 dígitos, empieza con 6 o 7', 'error');
       return;
     }
+    if (workingRef.current) return;
+    workingRef.current = true;
     setWorking(true);
     try {
       const token = await getToken();
@@ -276,8 +280,9 @@ export default function VentaMayorScreen() {
       setPayments([{ metodo: 'Efectivo', monto: 0 }]);
       showToast(`${sale.codigo} fue registrada correctamente.`);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Intenta nuevamente', 'error');
+      showToast(mensajeErrorFinanciero(error, 'venta'), 'error');
     } finally {
+      workingRef.current = false;
       setWorking(false);
     }
   }

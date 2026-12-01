@@ -63,15 +63,15 @@ async function bootstrap() {
     } catch (err) {
       const e = err as NodeJS.ErrnoException;
       if (e.code === 'EADDRINUSE') {
-        // En producción un puerto ocupado es un fallo de arranque: no debe
-        // esconderse saltando a otro puerto (AUD3-SEG-048).
-        if (esProduccion()) {
-          throw new Error(
-            `El puerto ${p} está en uso. El arranque en producción falla para no ocultar el problema.`,
-          );
+        // Puerto fijo por defecto (AUD3-SEG-048 / B-AUD-05): solo salta si se
+        // habilita explícitamente en desarrollo local con ALLOW_PORT_FALLBACK=true.
+        if (!esProduccion() && process.env.ALLOW_PORT_FALLBACK === 'true') {
+          console.warn(`Puerto ${p} en uso, intentando ${p + 1}...`);
+          return listen(p + 1);
         }
-        console.warn(`Puerto ${p} en uso, intentando ${p + 1}...`);
-        return listen(p + 1);
+        throw new Error(
+          `El puerto ${p} está en uso. Falla rápido para no ocultar conflictos de puerto.`,
+        );
       }
       throw err;
     }

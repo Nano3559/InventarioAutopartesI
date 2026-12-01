@@ -131,13 +131,18 @@ export interface MarcajeParams {
   /** Automático si se omite: 1ª del día = entrada, 2ª = salida. */
   tipo?: TipoAsistencia;
   locationId?: number | null;
-  /** Fuerza el marcaje manual: salta ArcFace y usa a este usuario. */
-  usuarioId?: number;
   /** Zona del rostro (óvalo de `FaceCamera`); sin ella el reconocimiento se pierde. */
   recorte?: RecorteCara;
 }
 
-function formMarcaje(params: MarcajeParams): FormData {
+export interface MarcajeManualParams extends MarcajeParams {
+  usuarioId: number;
+  motivo: string;
+}
+
+function formMarcaje(
+  params: MarcajeParams & { usuarioId?: number; manual?: boolean; motivo?: string },
+): FormData {
   const form = new FormData();
   appendFile(form, 'foto', {
     uri: params.fotoUri,
@@ -150,6 +155,12 @@ function formMarcaje(params: MarcajeParams): FormData {
   }
   if (params.usuarioId !== undefined) {
     form.append('usuarioId', String(params.usuarioId));
+  }
+  if (params.manual) {
+    form.append('manual', 'true');
+  }
+  if (params.motivo) {
+    form.append('motivo', params.motivo);
   }
   if (params.recorte) {
     form.append('cropX', String(params.recorte.x));
@@ -189,14 +200,27 @@ export async function marcarAsistencia(
 }
 
 /**
- * Atajo del marcaje manual: mismo endpoint, pero con `usuarioId`. El backend
- * ignora la foto y no corre ArcFace (`registrarManual`).
+ * Marcaje manual explícito (solo admin): requiere `usuarioId`, `manual=true` y
+ * un `motivo` (mínimo 5 caracteres), separado del flujo biométrico (`R-AUD-04`).
  */
 export async function marcarAsistenciaManual(
-  params: Omit<MarcajeParams, 'usuarioId'> & { usuarioId: number },
-  token?: string | null,
+  params: MarcajeManualParams,
+  token: string,
 ): Promise<AttendanceCheck> {
-  return marcarAsistencia(params, token);
+  const archivos: ArchivoLocal[] = [
+    {
+      uri: params.fotoUri,
+      name: params.fileName ?? `marcaje-manual-${Date.now()}.jpg`,
+      type: 'image/jpeg',
+    },
+  ];
+  return requestFormConProgreso<AttendanceCheck>(
+    '/attendance/check',
+    formMarcaje({ ...params, manual: true }),
+    archivos,
+    () => {},
+    token,
+  );
 }
 
 /** `GET /attendance`: historial paginado con filtros. Solo admin. */

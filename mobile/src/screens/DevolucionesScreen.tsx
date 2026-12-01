@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -27,6 +27,7 @@ import {
   type SaleSummary,
   type SaleItemSummary,
 } from '../api/devoluciones';
+import { mensajeErrorFinanciero } from '../utils/errorFinanciero';
 import { getToken } from '../storage/token';
 import {
   colors,
@@ -59,6 +60,7 @@ export default function DevolucionesScreen() {
   const [sales, setSales] = useState<SaleSummary[]>([]);
   const [loadingSales, setLoadingSales] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const [selectedSale, setSelectedSale] = useState<SaleSummary | null>(null);
@@ -153,6 +155,8 @@ export default function DevolucionesScreen() {
       showToast(`Cantidad excede la vendida (${selectedSaleItem.cantidad})`, 'error');
       return;
     }
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const token = await getToken();
@@ -164,9 +168,10 @@ export default function DevolucionesScreen() {
       setSelectedSaleItem(null);
       setFormData({ productId: 0, motivo: '', cantidad: 1, monto: 0, metodo: 'Efectivo', locationId: undefined, ventaId: undefined, saleItemId: undefined });
       loadData();
-    } catch (e: any) {
-      showToast(e.message || 'Error al registrar devolución', 'error');
+    } catch (e: unknown) {
+      showToast(mensajeErrorFinanciero(e, 'devolución'), 'error');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
