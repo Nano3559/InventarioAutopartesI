@@ -65,13 +65,13 @@ export function Sidebar({ collapsed, onToggleCollapse, onCloseMobile }: SidebarP
     },
     {
       title: 'Administración',
-      roles: ['admin'],
+      roles: ['admin', 'inventario'],
       items: [
         {
           to: '/inventario',
           label: 'Inventario Global',
           icon: <Boxes size={18} />,
-          roles: ['admin'],
+          roles: ['admin', 'inventario'],
         },
         {
           to: '/personal',
@@ -149,7 +149,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onCloseMobile }: SidebarP
           to: '/busqueda-imagen',
           label: 'Búsqueda por Imagen',
           icon: <Camera size={18} />,
-          roles: ['admin', 'tienda'],
+          roles: ['admin', 'tienda', 'inventario'],
         },
       ],
     },

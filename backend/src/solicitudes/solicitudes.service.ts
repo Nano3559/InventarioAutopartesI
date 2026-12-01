@@ -31,7 +31,14 @@ export class SolicitudesService {
       .leftJoinAndSelect('s.product', 'product')
       .leftJoinAndSelect('s.tienda', 'tienda')
       .leftJoinAndSelect('s.origen', 'origen')
-      .leftJoinAndSelect('s.usuario', 'usuario')
+      .leftJoin('s.usuario', 'usuario')
+      .addSelect([
+        'usuario.id',
+        'usuario.nombre',
+        'usuario.apellido',
+        'usuario.email',
+        'usuario.rol',
+      ])
       .orderBy('s.id', 'DESC');
     if (user.rol === 'tienda') {
       qb = qb.where('s.tiendaId = :tiendaId', { tiendaId: user.tiendaId });

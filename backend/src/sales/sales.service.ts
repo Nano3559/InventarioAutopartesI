@@ -16,6 +16,21 @@ import { ProductsService } from '../products/products.service';
 import { LocationsService } from '../locations/locations.service';
 import { AuthUser } from '../auth/current-user.decorator';
 
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+function escapeHtml(
+  value: string | number | boolean | null | undefined,
+): string {
+  if (value === null || value === undefined) return '';
+  return String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
+}
+
 export interface WholesaleExcelRow {
   'Código Fábrica': string;
   'Código OEM'?: string;
@@ -243,7 +258,14 @@ export class SalesService {
     let qb = this.saleRepo()
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.location', 'location')
-      .leftJoinAndSelect('s.usuario', 'usuario')
+      .leftJoin('s.usuario', 'usuario')
+      .addSelect([
+        'usuario.id',
+        'usuario.nombre',
+        'usuario.apellido',
+        'usuario.email',
+        'usuario.rol',
+      ])
       .leftJoinAndSelect('s.cliente', 'cliente')
       .leftJoinAndSelect('s.pagos', 'pagos')
       .leftJoinAndSelect('s.items', 'items')
@@ -285,7 +307,14 @@ export class SalesService {
     const sale = await this.saleRepo()
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.location', 'location')
-      .leftJoinAndSelect('s.usuario', 'usuario')
+      .leftJoin('s.usuario', 'usuario')
+      .addSelect([
+        'usuario.id',
+        'usuario.nombre',
+        'usuario.apellido',
+        'usuario.email',
+        'usuario.rol',
+      ])
       .leftJoinAndSelect('s.cliente', 'cliente')
       .leftJoinAndSelect('s.pagos', 'pagos')
       .leftJoinAndSelect('s.items', 'items')
@@ -486,22 +515,22 @@ export class SalesService {
     const filas = sale.items
       .map(
         (it) => `<tr>
-          <td>${it.product.producto}</td>
-          <td>${it.product.marca} ${it.product.modelo}</td>
-          <td>${it.cantidad}</td>
-          <td>${it.precio.toFixed(2)}</td>
-          <td>${it.subtotal.toFixed(2)}</td>
+          <td>${escapeHtml(it.product.producto)}</td>
+          <td>${escapeHtml(it.product.marca)} ${escapeHtml(it.product.modelo)}</td>
+          <td>${escapeHtml(it.cantidad)}</td>
+          <td>${escapeHtml(it.precio.toFixed(2))}</td>
+          <td>${escapeHtml(it.subtotal.toFixed(2))}</td>
         </tr>`,
       )
       .join('');
     const pagos = sale.pagos
       .map(
         (p) =>
-          `<tr><td style="text-transform: capitalize;">${p.metodo}</td><td>Bs ${p.monto.toFixed(2)}</td></tr>`,
+          `<tr><td style="text-transform: capitalize;">${escapeHtml(p.metodo)}</td><td>Bs ${escapeHtml(p.monto.toFixed(2))}</td></tr>`,
       )
       .join('');
     return `<!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><title>Nota de venta ${sale.codigo}</title>
+<html lang="es"><head><meta charset="utf-8"><title>Nota de venta ${escapeHtml(sale.codigo)}</title>
 <style>
   body{font-family:Arial,sans-serif;max-width:720px;margin:20px auto;color:#1f2937}
   h1{color:#166534}.box{border:1px solid #ddd;border-radius:8px;padding:16px;margin-bottom:16px}
@@ -512,20 +541,20 @@ export class SalesService {
   @media print{body{margin:0}}
 </style></head><body>
   <h1>Sistema de Inventario y Ventas</h1>
-  <h2>NOTA DE VENTA ${sale.codigo}</h2>
+  <h2>NOTA DE VENTA ${escapeHtml(sale.codigo)}</h2>
   <div class="box">
-    <div><strong>Fecha:</strong> ${fecha}</div>
-    <div><strong>Tienda:</strong> ${sale.location.nombre}</div>
-    <div><strong>Vendedor:</strong> ${sale.usuario.nombre}</div>
-    ${sale.cliente ? `<div><strong>Cliente:</strong> ${sale.cliente.nombre}${sale.cliente.ciNit ? ` (CI/NIT: ${sale.cliente.ciNit})` : ''}${sale.cliente.celular ? ` - Cel: ${sale.cliente.celular}` : ''}</div>` : ''}
-    ${sale.lugarEntrega ? `<div><strong>Lugar de entrega:</strong> ${sale.lugarEntrega}</div>` : ''}
-    ${sale.paraQuien ? `<div><strong>Para quién es el pedido:</strong> ${sale.paraQuien}</div>` : ''}
+    <div><strong>Fecha:</strong> ${escapeHtml(fecha)}</div>
+    <div><strong>Tienda:</strong> ${escapeHtml(sale.location.nombre)}</div>
+    <div><strong>Vendedor:</strong> ${escapeHtml(sale.usuario.nombre)}</div>
+    ${sale.cliente ? `<div><strong>Cliente:</strong> ${escapeHtml(sale.cliente.nombre)}${sale.cliente.ciNit ? ` (CI/NIT: ${escapeHtml(sale.cliente.ciNit)})` : ''}${sale.cliente.celular ? ` - Cel: ${escapeHtml(sale.cliente.celular)}` : ''}</div>` : ''}
+    ${sale.lugarEntrega ? `<div><strong>Lugar de entrega:</strong> ${escapeHtml(sale.lugarEntrega)}</div>` : ''}
+    ${sale.paraQuien ? `<div><strong>Para quién es el pedido:</strong> ${escapeHtml(sale.paraQuien)}</div>` : ''}
     ${sale.requiereFactura ? '<div class="muted">Requiere factura</div>' : ''}
   </div>
   <table>
     <thead><tr><th>Producto</th><th>Marca / Modelo</th><th>Cant.</th><th>Precio</th><th>Subtotal</th></tr></thead>
     <tbody>${filas}</tbody>
-    <tfoot><tr><td colspan="4" class="right total">TOTAL</td><td class="total">Bs ${sale.total.toFixed(2)}</td></tr></tfoot>
+    <tfoot><tr><td colspan="4" class="right total">TOTAL</td><td class="total">Bs ${escapeHtml(sale.total.toFixed(2))}</td></tr></tfoot>
   </table>
   <h3>Pagos</h3>
   <table><tbody>${pagos}</tbody></table>

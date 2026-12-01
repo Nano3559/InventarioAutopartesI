@@ -16,6 +16,7 @@ import { VentasMensualesView } from '../../components/reportes/VentasMensualesVi
 import { VentasPorTiendaView } from '../../components/reportes/VentasPorTiendaView';
 import { MarcasVehiculosView } from '../../components/reportes/MarcasVehiculosView';
 import { ProveedoresComprasView } from '../../components/reportes/ProveedoresComprasView';
+import { escapeHtml, printHtmlSafely } from '../../utils/safePrint';
 import '../../styles/reportes.css';
 
 type ReportTab = 'mensual' | 'tiendas' | 'marcas' | 'proveedores';
@@ -69,7 +70,7 @@ export function ReportesPage() {
     const ven = dashboardData.ventas;
     const inv = dashboardData.inventario;
     return `
-      <html><head><title>Reporte - ${user?.nombre || 'Tienda'}</title>
+      <html><head><title>Reporte - ${escapeHtml(user?.nombre || 'Tienda')}</title>
       <style>
         body { font-family: Arial, sans-serif; padding: 20px; color: #333; }
         h1 { color: #0284c7; border-bottom: 2px solid #0284c7; padding-bottom: 8px; }
@@ -82,19 +83,19 @@ export function ReportesPage() {
         th { background: #f1f5f9; }
         .footer { margin-top: 30px; font-size: 11px; color: #999; text-align: center; }
       </style></head><body>
-        <h1>Reporte de Ventas — ${isAdmin ? 'Sistema' : user?.nombre || 'Tienda'}</h1>
-        <p>Fecha: ${new Date().toLocaleDateString('es-BO')} | Año: ${selectedYear}</p>
-        <div class="stat"><div class="label">Ventas del Mes</div><div class="value">Bs. ${ven?.mes?.total?.toFixed(2) || '0.00'}</div></div>
-        <div class="stat"><div class="label">Ventas de Hoy</div><div class="value">Bs. ${ven?.hoy?.total?.toFixed(2) || '0.00'}</div></div>
-        <div class="stat"><div class="label">Total Productos</div><div class="value">${inv?.totalProductos || 0}</div></div>
-        <div class="stat"><div class="label">Sin Stock</div><div class="value" style="color:#ef4444">${inv?.sinStock || 0}</div></div>
+        <h1>Reporte de Ventas — ${escapeHtml(isAdmin ? 'Sistema' : user?.nombre || 'Tienda')}</h1>
+        <p>Fecha: ${escapeHtml(new Date().toLocaleDateString('es-BO'))} | Año: ${escapeHtml(selectedYear)}</p>
+        <div class="stat"><div class="label">Ventas del Mes</div><div class="value">Bs. ${escapeHtml(ven?.mes?.total?.toFixed(2) || '0.00')}</div></div>
+        <div class="stat"><div class="label">Ventas de Hoy</div><div class="value">Bs. ${escapeHtml(ven?.hoy?.total?.toFixed(2) || '0.00')}</div></div>
+        <div class="stat"><div class="label">Total Productos</div><div class="value">${escapeHtml(inv?.totalProductos || 0)}</div></div>
+        <div class="stat"><div class="label">Sin Stock</div><div class="value" style="color:#ef4444">${escapeHtml(inv?.sinStock || 0)}</div></div>
         <h2>Ventas por Marca</h2>
         <table><thead><tr><th>Marca</th><th>Unidades</th><th>Total (Bs.)</th></tr></thead><tbody>
-        ${(ven?.porMarca || []).map(m => `<tr><td>${m.marca}</td><td>${m.unidades}</td><td>${m.total.toFixed(2)}</td></tr>`).join('')}
+        ${(ven?.porMarca || []).map(m => `<tr><td>${escapeHtml(m.marca)}</td><td>${escapeHtml(m.unidades)}</td><td>${escapeHtml(m.total.toFixed(2))}</td></tr>`).join('')}
         </tbody></table>
         <h2>Top Productos</h2>
         <table><thead><tr><th>Producto</th><th>Marca</th><th>Unidades</th><th>Total (Bs.)</th></tr></thead><tbody>
-        ${(dashboardData.topProductos || []).map(p => `<tr><td>${p.producto}</td><td>${p.marca}</td><td>${p.unidadesVendidas}</td><td>${p.totalVendido.toFixed(2)}</td></tr>`).join('')}
+        ${(dashboardData.topProductos || []).map(p => `<tr><td>${escapeHtml(p.producto)}</td><td>${escapeHtml(p.marca)}</td><td>${escapeHtml(p.unidadesVendidas)}</td><td>${escapeHtml(p.totalVendido.toFixed(2))}</td></tr>`).join('')}
         </tbody></table>
         <div class="footer">AutoRepuestos Pro — Reporte generado automáticamente</div>
       </body></html>`;
@@ -102,13 +103,8 @@ export function ReportesPage() {
 
   const handlePrintReport = () => {
     const html = generateReportHTML();
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.write(html);
-      printWindow.document.close();
-      printWindow.focus();
-      setTimeout(() => printWindow.print(), 300);
-    }
+    if (!html) return;
+    printHtmlSafely(html);
   };
 
   return (
