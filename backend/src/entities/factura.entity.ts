@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 import { Proveedor } from './proveedor.entity';
 import { FacturaItem } from './factura-item.entity';
+import { numericTransformer } from '../common/numeric-transformer';
 
 @Entity('facturas')
 export class Factura {
@@ -24,13 +25,31 @@ export class Factura {
   @Column()
   numero: string;
 
-  @Column({ type: 'float', default: 1 })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 4,
+    default: 1,
+    transformer: numericTransformer,
+  })
   tipoCambio: number;
 
-  @Column({ type: 'float', default: 0 })
+  @Column({
+    type: 'numeric',
+    precision: 7,
+    scale: 2,
+    default: 0,
+    transformer: numericTransformer,
+  })
   porcentaje: number;
 
-  @Column({ type: 'float', default: 0 })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    default: 0,
+    transformer: numericTransformer,
+  })
   monto: number;
 
   @Column({ type: 'text', nullable: true })

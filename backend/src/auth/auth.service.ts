@@ -47,11 +47,28 @@ export class AuthService {
       email: user.email,
       rol: user.rol,
       tiendaId: user.tiendaId,
+      tokenVersion: user.tokenVersion,
+      scope: 'user' as const,
     };
     return {
       token: this.jwtService.sign(payload),
       user: this.safeUser(user),
     };
+  }
+
+  /**
+   * Invalida todos los tokens vigentes del usuario incrementando
+   * `tokenVersion` (AUD3-SEG-007). Se llama tras cambiar contraseña, rol,
+   * estado o al dar de baja.
+   */
+  async revocarSesiones(usuarioId: number): Promise<void> {
+    await this.dataSource
+      .getRepository(User)
+      .createQueryBuilder()
+      .update(User)
+      .set({ tokenVersion: () => '"tokenVersion" + 1' })
+      .where('id = :id', { id: usuarioId })
+      .execute();
   }
 
   /**

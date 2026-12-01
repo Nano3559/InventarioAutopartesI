@@ -28,7 +28,7 @@ interface CreateFacturaBody {
 
 @Controller('costos')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('admin', 'tienda', 'inventario')
+@Roles('admin')
 export class CostosController {
   constructor(private costosService: CostosService) {}
 
@@ -42,9 +42,16 @@ export class CostosController {
     return this.costosService.findOne(id);
   }
 
+  @Get('facturas/:id/archivo')
+  archivo(@Param('id', ParseIntPipe) id: number) {
+    return this.costosService.urlArchivo(id);
+  }
+
   @Post('facturas')
   @Roles('admin')
-  @UseInterceptors(FileInterceptor('archivo'))
+  @UseInterceptors(
+    FileInterceptor('archivo', { limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   create(
     @Body() body: CreateFacturaBody,
     @UploadedFile() archivo?: Express.Multer.File,

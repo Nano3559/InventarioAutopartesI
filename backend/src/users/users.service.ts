@@ -12,6 +12,7 @@ import { FaceService } from '../face/face.service';
 import { ARCFACE_DIMENSION } from '../face/face-embedding';
 import type { RecorteCara } from '../face/face-embedding';
 import {
+  CONSENTIMIENTO_VERSION,
   FOTOS_MAXIMO_REGISTRO,
   FOTOS_MINIMO_REGISTRO,
   FOTOS_RECOMENDADAS_REGISTRO,
@@ -103,6 +104,16 @@ export class UsersService {
     if (data.rol && !USER_ROLES.includes(data.rol as UserRole)) {
       throw new BadRequestException('Rol inválido');
     }
+    // AUD3-SEG-051: no dejar el sistema sin un admin activo.
+    const quedaraActivo = data.activo ?? user.activo;
+    const quedaraAdmin = (data.rol ?? user.rol) === 'admin';
+    if (
+      user.rol === 'admin' &&
+      user.activo &&
+      (!quedaraActivo || !quedaraAdmin)
+    ) {
+      await this.assertOtroAdminActivo(user.id);
+    }
     if (data.nombre !== undefined) user.nombre = data.nombre;
     if (data.apellido !== undefined)
       user.apellido = data.apellido?.trim() || null;
@@ -136,7 +147,13 @@ export class UsersService {
       .where('u.id = :id', { id })
       .getOne();
     if (!user) throw new NotFoundException('Usuario no encontrado');
+    if (user.rol === 'admin' && user.activo) {
+      await this.assertOtroAdminActivo(user.id);
+    }
     this.face.quitarDelIndice(user.id);
+    // AUD3-SEG-023: borrar el usuario debe borrar también su objeto facial
+    // del bucket privado, no solo la fila.
+    if (user.facePhoto) await this.face.borrarFotoRostro(user.facePhoto);
     await this.repo().remove(user);
     return { ok: true };
   }
@@ -251,8 +268,14 @@ export class UsersService {
     apellido: unknown,
     recorte: RecorteCara | null | undefined,
     files: Express.Multer.File[] | undefined,
+    aceptaConsentimiento?: unknown,
+    consentimientoVersion?: unknown,
   ) {
     this.validarFotos(files);
+    const consentimiento = validarConsentimiento(
+      aceptaConsentimiento,
+      consentimientoVersion,
+    );
 
     let usuario: User;
     let apellidoLimpio: string | null = null;
@@ -306,6 +329,9 @@ export class UsersService {
     usuario.embedding = embedding;
     usuario.facePhoto = objeto;
     usuario.faceRegisteredAt = new Date();
+    // Evidencia de consentimiento informado (Ley 26935 / B-AUD-04).
+    usuario.faceConsentVersion = consentimiento.version;
+    usuario.faceConsentAt = new Date();
 
     const saved = await this.repo().save(usuario);
     this.face.upsertEnIndice(saved.id, embedding);
@@ -390,10 +416,48 @@ export class UsersService {
       })),
     );
   }
+  /** Exige que quede al menos otro admin activo distinto del que se modifica. */
+  private async assertOtroAdminActivo(exceptoId: number) {
+    const restantes = await this.repo().count({
+      where: { rol: 'admin', activo: true, id: Not(exceptoId) },
+    });
+    if (restantes < 1) {
+      throw new BadRequestException(
+        'No se puede dejar el sistema sin administradores activos.',
+      );
+    }
+  }
 }
 
 function nombreCompleto(user: Pick<User, 'nombre' | 'apellido'>): string {
   return [user.nombre, user.apellido].filter(Boolean).join(' ');
+}
+
+/**
+ * Exige consentimiento explícito y versionado antes de registrar biometría
+ * (Ley 26935 / B-AUD-04). No se acepta un simple "no enviado".
+ */
+function validarConsentimiento(
+  acepta: unknown,
+  version: unknown,
+): { version: string } {
+  const aceptado =
+    acepta === true || acepta === 'true' || acepta === '1' || acepta === 1;
+  if (!aceptado) {
+    throw new BadRequestException(
+      'Se requiere consentimiento biométrico explícito (aceptaConsentimiento=true).',
+    );
+  }
+  const versionTexto =
+    typeof version === 'string' && version.trim()
+      ? version.trim()
+      : CONSENTIMIENTO_VERSION;
+  if (versionTexto !== CONSENTIMIENTO_VERSION) {
+    throw new BadRequestException(
+      `Versión de consentimiento inválida (${versionTexto}). Vigente: ${CONSENTIMIENTO_VERSION}.`,
+    );
+  }
+  return { version: versionTexto };
 }
 
 /** `nombre` y `apellido` llegan como campos de texto del multipart. */

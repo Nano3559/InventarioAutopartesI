@@ -219,6 +219,7 @@ presenta como datos incorrectos cuando el servidor carece del modelo ONNX.
 | GET | `/costos/facturas` | Listar facturas de compra |
 | GET | `/costos/facturas/:id` | Detalle de factura |
 | POST | `/costos/facturas` | Subir factura (multipart: archivo + ítems) |
+| GET | `/costos/facturas/:id/archivo` | URL firmada (10 min) del adjunto en bucket privado `facturas` |
 | DELETE | `/costos/facturas/:id` | Eliminar factura |
 
 ## Devoluciones
@@ -245,6 +246,16 @@ presenta como datos incorrectos cuando el servidor carece del modelo ONNX.
 | GET | `/reportes/ventas` | Ventas con filtros (marca, modelo, mes, tienda, proveedor, producto) |
 | GET | `/reportes/mensual` | Reporte mensual por tienda (con costo) |
 | GET | `/reportes/proveedores` | Compras por proveedor |
+
+## Terminal
+
+Sesiones de kiosco de asistencia. Solo `admin`; cada sesión queda fijada a una sede y el token `terminal` no accede al resto de la API.
+
+| Método | Ruta | Descripción |
+| :--- | :--- | :--- |
+| GET | `/terminal/sessions` | Listar sesiones de terminal |
+| POST | `/terminal/sessions` | Crear sesión (`locationId`, `horas?`, `etiqueta?`) |
+| DELETE | `/terminal/sessions/:id` | Revocar sesión |
 
 ## Attendance
 

@@ -15,6 +15,7 @@ import { Solicitud } from '../entities/solicitud.entity';
 import { ProductsService } from '../products/products.service';
 import { LocationsService } from '../locations/locations.service';
 import { AuthUser } from '../auth/current-user.decorator';
+import { verificarExcelReal } from '../common/image-upload';
 
 const HTML_ESCAPE_MAP: Record<string, string> = {
   '&': '&amp;',
@@ -116,120 +117,147 @@ export class SalesService {
         );
       }
     }
-    const totalPagos = input.pagos.reduce((a, p) => a + p.monto, 0);
-    let total = 0;
-    const items: SaleItem[] = [];
-    const requestedByProduct = new Map<number, number>();
 
-    for (const it of input.items) {
-      if (!it.productId || it.productId <= 0) {
-        throw new BadRequestException('ID de producto inválido');
-      }
-      if (
-        !Number.isFinite(it.cantidad) ||
-        it.cantidad <= 0 ||
-        !Number.isInteger(it.cantidad)
-      ) {
-        throw new BadRequestException(
-          'La cantidad debe ser un número entero mayor a 0',
+    const savedId = await this.dataSource.transaction(async (manager) => {
+      const productRepo = manager.getRepository(Product);
+      const saleRepo = manager.getRepository(Sale);
+      const itemRepo = manager.getRepository(SaleItem);
+      const paymentRepo = manager.getRepository(Payment);
+      const clienteRepo = manager.getRepository(Cliente);
+
+      const totalPagos = this.redondear2(
+        input.pagos.reduce((a, p) => a + p.monto, 0),
+      );
+      let total = 0;
+      const items: SaleItem[] = [];
+      const requestedByProduct = new Map<number, number>();
+
+      for (const it of input.items) {
+        if (!it.productId || it.productId <= 0) {
+          throw new BadRequestException('ID de producto inválido');
+        }
+        if (
+          !Number.isFinite(it.cantidad) ||
+          it.cantidad <= 0 ||
+          !Number.isInteger(it.cantidad)
+        ) {
+          throw new BadRequestException(
+            'La cantidad debe ser un número entero mayor a 0',
+          );
+        }
+        if (!Number.isFinite(it.precio) || it.precio < 0) {
+          throw new BadRequestException('El precio no puede ser negativo');
+        }
+
+        const product = await productRepo.findOne({
+          where: { id: it.productId },
+        });
+        if (!product) throw new BadRequestException('Producto inexistente');
+
+        const precio = this.productsService.validarPrecioVenta(
+          product,
+          input.tipo ?? 'menor',
+          it.precio,
+          user.rol,
+        );
+
+        const requested =
+          (requestedByProduct.get(it.productId) ?? 0) + it.cantidad;
+        requestedByProduct.set(it.productId, requested);
+        const stock = await this.productsService.stockAt(
+          it.productId,
+          locationId,
+          manager,
+        );
+        if (requested > stock) {
+          throw new BadRequestException(
+            `Stock insuficiente de "${product.producto}" en ${location.nombre}. Disponible: ${stock}, Solicita: ${requested}`,
+          );
+        }
+
+        const subtotal = this.redondear2(it.cantidad * precio);
+        total = this.redondear2(total + subtotal);
+        items.push(
+          itemRepo.create({
+            productId: it.productId,
+            cantidad: it.cantidad,
+            precio,
+            subtotal,
+          }),
         );
       }
-      if (!Number.isFinite(it.precio) || it.precio < 0) {
-        throw new BadRequestException('El precio no puede ser negativo');
+
+      if (Math.abs(totalPagos - total) > 0.01) {
+        throw new BadRequestException(
+          `El total de pagos (Bs ${totalPagos.toFixed(2)}) no coincide con el total de la venta (Bs ${total.toFixed(2)})`,
+        );
       }
 
-      const product = await this.dataSource.getRepository(Product).findOne({
-        where: { id: it.productId },
-      });
-      if (!product) throw new BadRequestException('Producto inexistente');
+      let cliente: Cliente | null = null;
+      if (input.cliente && input.cliente.nombre) {
+        cliente = clienteRepo.create({
+          nombre: input.cliente.nombre,
+          ciNit: input.cliente.ciNit ?? null,
+          celular: input.cliente.celular ?? null,
+        });
+        cliente = await clienteRepo.save(cliente);
+      }
 
-      const requested =
-        (requestedByProduct.get(it.productId) ?? 0) + it.cantidad;
-      requestedByProduct.set(it.productId, requested);
-      const stock = await this.productsService.stockAt(
-        it.productId,
+      const count = await saleRepo.count();
+      const sale = saleRepo.create({
+        codigo: `NV-${String(count + 1).padStart(6, '0')}`,
+        tipo: input.tipo ?? 'menor',
+        total,
+        requiereFactura: input.requiereFactura ?? false,
+        lugarEntrega: input.lugarEntrega ?? null,
+        paraQuien: input.paraQuien ?? null,
         locationId,
-      );
-      if (requested > stock) {
-        throw new BadRequestException(
-          `Stock insuficiente de "${product.producto}" en ${location.nombre}. Disponible: ${stock}, Solicita: ${requested}`,
+        usuarioId: user.id,
+        clienteId: cliente ? cliente.id : null,
+        items,
+        pagos: input.pagos.map((p) =>
+          paymentRepo.create({
+            metodo: p.metodo,
+            monto: p.monto,
+          }),
+        ),
+      });
+      const saved = await saleRepo.save(sale);
+
+      for (const it of input.items) {
+        const newStock = await this.productsService.adjustStock(
+          it.productId,
+          locationId,
+          -it.cantidad,
+          manager,
         );
+        if (location.tipo === 'tienda' && newStock.cantidad === 0) {
+          await this.createAutoRestock(
+            it.productId,
+            locationId,
+            user.id,
+            manager,
+          );
+        }
       }
 
-      const subtotal = it.cantidad * it.precio;
-      total += subtotal;
-      items.push(
-        this.dataSource.getRepository(SaleItem).create({
-          productId: it.productId,
-          cantidad: it.cantidad,
-          precio: it.precio,
-          subtotal,
-        }),
-      );
-    }
-
-    if (Math.abs(totalPagos - total) > 0.01) {
-      throw new BadRequestException(
-        `El total de pagos (Bs ${totalPagos.toFixed(2)}) no coincide con el total de la venta (Bs ${total.toFixed(2)})`,
-      );
-    }
-
-    let cliente: Cliente | null = null;
-    if (input.cliente && input.cliente.nombre) {
-      const clienteRepo = this.dataSource.getRepository(Cliente);
-      cliente = clienteRepo.create({
-        nombre: input.cliente.nombre,
-        ciNit: input.cliente.ciNit ?? null,
-        celular: input.cliente.celular ?? null,
-      });
-      cliente = await clienteRepo.save(cliente);
-    }
-
-    const count = await this.saleRepo().count();
-    const sale = this.saleRepo().create({
-      codigo: `NV-${String(count + 1).padStart(6, '0')}`,
-      tipo: input.tipo ?? 'menor',
-      total,
-      requiereFactura: input.requiereFactura ?? false,
-      lugarEntrega: input.lugarEntrega ?? null,
-      paraQuien: input.paraQuien ?? null,
-      locationId,
-      usuarioId: user.id,
-      clienteId: cliente ? cliente.id : null,
-      items,
-      pagos: input.pagos.map((p) =>
-        this.dataSource.getRepository(Payment).create({
-          metodo: p.metodo,
-          monto: p.monto,
-        }),
-      ),
+      return saved.id;
     });
-    const saved = await this.saleRepo().save(sale);
 
-    for (const it of input.items) {
-      const newStock = await this.productsService.adjustStock(
-        it.productId,
-        locationId,
-        -it.cantidad,
-      );
-      if (location.tipo === 'tienda' && newStock.cantidad === 0) {
-        await this.createAutoRestock(it.productId, locationId, user.id);
-      }
-    }
-
-    return this.findOne(saved.id);
+    return this.findOne(savedId);
   }
 
   private async createAutoRestock(
     productId: number,
     tiendaId: number,
     usuarioId: number,
+    manager?: import('typeorm').EntityManager,
   ) {
-    const product = await this.dataSource
+    const product = await (manager ?? this.dataSource)
       .getRepository(Product)
       .findOne({ where: { id: productId } });
     if (!product) return;
-    const solicitudRepo = this.dataSource.getRepository(Solicitud);
+    const solicitudRepo = (manager ?? this.dataSource).getRepository(Solicitud);
     const pending = await solicitudRepo.findOne({
       where: { productId, tiendaId, estado: 'Pendiente' },
     });
@@ -303,7 +331,7 @@ export class SalesService {
     return qb.getMany();
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, user?: AuthUser) {
     const sale = await this.saleRepo()
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.location', 'location')
@@ -322,12 +350,14 @@ export class SalesService {
       .where('s.id = :id', { id })
       .getOne();
     if (!sale) throw new NotFoundException('Venta no encontrada');
+    // AUD3-SEG-011: una tienda no puede leer ventas de otra sede.
+    if (user?.rol === 'tienda' && sale.locationId !== user.tiendaId) {
+      throw new NotFoundException('Venta no encontrada');
+    }
     return sale;
   }
 
   async update(id: number, input: SaleInput, user: AuthUser) {
-    const sale = await this.findOne(id);
-
     if (!input.items || input.items.length === 0) {
       throw new BadRequestException(
         'La venta debe incluir al menos un producto',
@@ -346,171 +376,219 @@ export class SalesService {
       throw new BadRequestException('Tipo de venta inválido');
     }
 
-    const locationId = input.locationId ?? sale.locationId;
-    const location = await this.locationsService.findOne(locationId);
-    if (!location) throw new BadRequestException('Ubicación inválida');
-    if (user.rol === 'tienda' && user.tiendaId !== locationId) {
-      throw new BadRequestException(
-        'La tienda no puede vender desde otra ubicación',
-      );
+    const locationIdInicial = input.locationId ?? 0;
+    const location = locationIdInicial
+      ? await this.locationsService.findOne(locationIdInicial)
+      : null;
+    if (locationIdInicial && !location) {
+      throw new BadRequestException('Ubicación inválida');
     }
 
-    for (const payment of input.pagos) {
-      if (
-        !payment.metodo?.trim() ||
-        !Number.isFinite(payment.monto) ||
-        payment.monto <= 0
-      ) {
-        throw new BadRequestException(
-          'Cada pago requiere método y monto mayor a 0',
-        );
-      }
-    }
+    const savedId = await this.dataSource.transaction(async (manager) => {
+      const saleRepo = manager.getRepository(Sale);
+      const productRepo = manager.getRepository(Product);
+      const itemRepo = manager.getRepository(SaleItem);
+      const paymentRepo = manager.getRepository(Payment);
+      const clienteRepo = manager.getRepository(Cliente);
 
-    const totalPagos = input.pagos.reduce((a, p) => a + p.monto, 0);
-    let total = 0;
-    const items: SaleItem[] = [];
-    const requestedByProduct = new Map<number, number>();
-    const restoredByProduct = new Map<number, number>();
-    if (sale.locationId === locationId) {
-      for (const item of sale.items) {
-        restoredByProduct.set(
-          item.productId,
-          (restoredByProduct.get(item.productId) ?? 0) + item.cantidad,
-        );
-      }
-    }
-
-    for (const it of input.items) {
-      if (!it.productId || it.productId <= 0) {
-        throw new BadRequestException('ID de producto inválido');
-      }
-      if (
-        !Number.isFinite(it.cantidad) ||
-        it.cantidad <= 0 ||
-        !Number.isInteger(it.cantidad)
-      ) {
-        throw new BadRequestException(
-          'La cantidad debe ser un número entero mayor a 0',
-        );
-      }
-      if (!Number.isFinite(it.precio) || it.precio < 0) {
-        throw new BadRequestException('El precio no puede ser negativo');
-      }
-
-      const product = await this.dataSource.getRepository(Product).findOne({
-        where: { id: it.productId },
+      const sale = await saleRepo.findOne({
+        where: { id },
+        relations: {
+          items: true,
+          pagos: true,
+          cliente: true,
+          location: true,
+        },
       });
-      if (!product) throw new BadRequestException('Producto inexistente');
+      if (!sale) throw new NotFoundException('Venta no encontrada');
 
-      const requested =
-        (requestedByProduct.get(it.productId) ?? 0) + it.cantidad;
-      requestedByProduct.set(it.productId, requested);
-      const stock = await this.productsService.stockAt(
-        it.productId,
-        locationId,
+      const locationId = input.locationId ?? sale.locationId;
+      if (user.rol === 'tienda') {
+        if (!user.tiendaId || sale.locationId !== user.tiendaId) {
+          throw new BadRequestException(
+            'La tienda no puede modificar ventas de otra ubicación',
+          );
+        }
+        if (locationId !== user.tiendaId) {
+          throw new BadRequestException(
+            'La tienda no puede vender desde otra ubicación',
+          );
+        }
+      }
+      const ubicacion = location ?? sale.location;
+      if (!ubicacion) {
+        throw new BadRequestException('Ubicación inválida');
+      }
+      const tipo = input.tipo ?? sale.tipo;
+
+      for (const payment of input.pagos) {
+        if (
+          !payment.metodo?.trim() ||
+          !Number.isFinite(payment.monto) ||
+          payment.monto <= 0
+        ) {
+          throw new BadRequestException(
+            'Cada pago requiere método y monto mayor a 0',
+          );
+        }
+      }
+
+      const totalPagos = this.redondear2(
+        input.pagos.reduce((a, p) => a + p.monto, 0),
       );
-      const available = stock + (restoredByProduct.get(it.productId) ?? 0);
-      if (requested > available) {
-        throw new BadRequestException(
-          `Stock insuficiente de "${product.producto}" en ${location.nombre}. Disponible: ${available}, Solicita: ${requested}`,
+      let total = 0;
+      const items: SaleItem[] = [];
+      const requestedByProduct = new Map<number, number>();
+      const restoredByProduct = new Map<number, number>();
+      if (sale.locationId === locationId) {
+        for (const item of sale.items) {
+          restoredByProduct.set(
+            item.productId,
+            (restoredByProduct.get(item.productId) ?? 0) + item.cantidad,
+          );
+        }
+      }
+
+      for (const it of input.items) {
+        if (!it.productId || it.productId <= 0) {
+          throw new BadRequestException('ID de producto inválido');
+        }
+        if (
+          !Number.isFinite(it.cantidad) ||
+          it.cantidad <= 0 ||
+          !Number.isInteger(it.cantidad)
+        ) {
+          throw new BadRequestException(
+            'La cantidad debe ser un número entero mayor a 0',
+          );
+        }
+        if (!Number.isFinite(it.precio) || it.precio < 0) {
+          throw new BadRequestException('El precio no puede ser negativo');
+        }
+
+        const product = await productRepo.findOne({
+          where: { id: it.productId },
+        });
+        if (!product) throw new BadRequestException('Producto inexistente');
+
+        const precio = this.productsService.validarPrecioVenta(
+          product,
+          tipo,
+          it.precio,
+          user.rol,
+        );
+
+        const requested =
+          (requestedByProduct.get(it.productId) ?? 0) + it.cantidad;
+        requestedByProduct.set(it.productId, requested);
+        const stock = await this.productsService.stockAt(
+          it.productId,
+          locationId,
+          manager,
+        );
+        const available = stock + (restoredByProduct.get(it.productId) ?? 0);
+        if (requested > available) {
+          throw new BadRequestException(
+            `Stock insuficiente de "${product.producto}" en ${location?.nombre ?? 'la ubicación'}. Disponible: ${available}, Solicita: ${requested}`,
+          );
+        }
+
+        const subtotal = this.redondear2(it.cantidad * precio);
+        total = this.redondear2(total + subtotal);
+        items.push(
+          itemRepo.create({
+            productId: it.productId,
+            cantidad: it.cantidad,
+            precio,
+            subtotal,
+          }),
         );
       }
 
-      const subtotal = it.cantidad * it.precio;
-      total += subtotal;
-      items.push(
-        this.dataSource.getRepository(SaleItem).create({
-          productId: it.productId,
-          cantidad: it.cantidad,
-          precio: it.precio,
-          subtotal,
-        }),
-      );
-    }
-
-    if (Math.abs(totalPagos - total) > 0.01) {
-      throw new BadRequestException(
-        `El total de pagos (Bs ${totalPagos.toFixed(2)}) no coincide con el total de la venta (Bs ${total.toFixed(2)})`,
-      );
-    }
-
-    // Only mutate inventory after every input has passed validation.
-    for (const item of sale.items) {
-      await this.productsService.adjustStock(
-        item.productId,
-        sale.locationId,
-        item.cantidad,
-      );
-    }
-
-    let cliente: Cliente | null = sale.cliente;
-    if (input.cliente && input.cliente.nombre) {
-      const clienteRepo = this.dataSource.getRepository(Cliente);
-      if (cliente) {
-        Object.assign(cliente, {
-          nombre: input.cliente.nombre,
-          ciNit: input.cliente.ciNit ?? null,
-          celular: input.cliente.celular ?? null,
-        });
-        cliente = await clienteRepo.save(cliente);
-      } else {
-        cliente = clienteRepo.create({
-          nombre: input.cliente.nombre,
-          ciNit: input.cliente.ciNit ?? null,
-          celular: input.cliente.celular ?? null,
-        });
-        cliente = await clienteRepo.save(cliente);
+      if (Math.abs(totalPagos - total) > 0.01) {
+        throw new BadRequestException(
+          `El total de pagos (Bs ${totalPagos.toFixed(2)}) no coincide con el total de la venta (Bs ${total.toFixed(2)})`,
+        );
       }
-    } else if (!input.cliente || !input.cliente.nombre) {
-      // Si se quita el cliente
-      if (cliente) {
-        await this.dataSource.getRepository(Cliente).remove(cliente);
-        cliente = null;
+
+      // Devolver el stock anterior antes de reasignar (misma transacción).
+      for (const item of sale.items) {
+        await this.productsService.adjustStock(
+          item.productId,
+          sale.locationId,
+          item.cantidad,
+          manager,
+        );
       }
-    }
 
-    // Eliminar items y pagos antiguos
-    await this.dataSource.getRepository(SaleItem).delete({ saleId: id });
-    await this.dataSource.getRepository(Payment).delete({ saleId: id });
+      let cliente: Cliente | null = sale.cliente ?? null;
+      if (input.cliente && input.cliente.nombre) {
+        if (cliente) {
+          Object.assign(cliente, {
+            nombre: input.cliente.nombre,
+            ciNit: input.cliente.ciNit ?? null,
+            celular: input.cliente.celular ?? null,
+          });
+          cliente = await clienteRepo.save(cliente);
+        } else {
+          cliente = clienteRepo.create({
+            nombre: input.cliente.nombre,
+            ciNit: input.cliente.ciNit ?? null,
+            celular: input.cliente.celular ?? null,
+          });
+          cliente = await clienteRepo.save(cliente);
+        }
+      } else if (!input.cliente || !input.cliente.nombre) {
+        if (cliente) {
+          await clienteRepo.remove(cliente);
+          cliente = null;
+        }
+      }
 
-    // Actualizar venta
-    Object.assign(sale, {
-      tipo: input.tipo ?? sale.tipo,
-      total,
-      requiereFactura: input.requiereFactura ?? sale.requiereFactura,
-      lugarEntrega: input.lugarEntrega ?? sale.lugarEntrega,
-      paraQuien: input.paraQuien ?? sale.paraQuien,
-      locationId,
-      clienteId: cliente ? cliente.id : null,
-      items,
-      pagos: input.pagos.map((p) =>
-        this.dataSource.getRepository(Payment).create({
-          metodo: p.metodo,
-          monto: p.monto,
-        }),
-      ),
+      await itemRepo.delete({ saleId: id });
+      await paymentRepo.delete({ saleId: id });
+
+      Object.assign(sale, {
+        tipo,
+        total,
+        requiereFactura: input.requiereFactura ?? sale.requiereFactura,
+        lugarEntrega: input.lugarEntrega ?? sale.lugarEntrega,
+        paraQuien: input.paraQuien ?? sale.paraQuien,
+        locationId,
+        clienteId: cliente ? cliente.id : null,
+        items,
+        pagos: input.pagos.map((p) =>
+          paymentRepo.create({ metodo: p.metodo, monto: p.monto }),
+        ),
+      });
+
+      const saved = await saleRepo.save(sale);
+
+      for (const it of input.items) {
+        const newStock = await this.productsService.adjustStock(
+          it.productId,
+          locationId,
+          -it.cantidad,
+          manager,
+        );
+        if (ubicacion.tipo === 'tienda' && newStock.cantidad === 0) {
+          await this.createAutoRestock(
+            it.productId,
+            locationId,
+            user.id,
+            manager,
+          );
+        }
+      }
+
+      return saved.id;
     });
 
-    const saved = await this.saleRepo().save(sale);
-
-    // Aplicar nuevo stock
-    for (const it of input.items) {
-      const newStock = await this.productsService.adjustStock(
-        it.productId,
-        locationId,
-        -it.cantidad,
-      );
-      if (location.tipo === 'tienda' && newStock.cantidad === 0) {
-        await this.createAutoRestock(it.productId, locationId, user.id);
-      }
-    }
-
-    return this.findOne(saved.id);
+    return this.findOne(savedId);
   }
 
-  async notaVenta(id: number): Promise<string> {
-    const sale = await this.findOne(id);
+  async notaVenta(id: number, user?: AuthUser): Promise<string> {
+    const sale = await this.findOne(id, user);
     const fecha = new Date(sale.fecha).toLocaleString('es-BO');
     const filas = sale.items
       .map(
@@ -568,6 +646,11 @@ export class SalesService {
   ): Promise<WholesaleImportResult> {
     if (!file) {
       throw new BadRequestException('No se recibió ningún archivo Excel');
+    }
+    try {
+      verificarExcelReal(file);
+    } catch {
+      throw new BadRequestException('El archivo no es un Excel .xlsx válido');
     }
 
     const workbook = XLSX.read(file.buffer, { type: 'buffer' });
@@ -646,17 +729,25 @@ export class SalesService {
         continue;
       }
 
+      const catalogo = this.productsService.precioCatalogo(product, 'mayor');
       let precio: number;
       if (rawPrecio !== undefined && rawPrecio !== null && rawPrecio !== '') {
-        precio = Number(rawPrecio);
-        if (!Number.isFinite(precio) || precio < 0) {
-          warnings.push(
-            `Fila ${rowNum}: Precio mayor inválido ("${rawPrecio}"), se usará el precio del catálogo`,
+        const solicitado = Number(rawPrecio);
+        try {
+          precio = this.productsService.validarPrecioVenta(
+            product,
+            'mayor',
+            solicitado,
+            'admin',
           );
-          precio = product.precioMayor ?? 0;
+        } catch {
+          warnings.push(
+            `Fila ${rowNum}: Precio mayor inválido o bajo el costo ("${rawPrecio}"), se usará el catálogo`,
+          );
+          precio = catalogo;
         }
       } else {
-        precio = product.precioMayor ?? 0;
+        precio = catalogo;
         if (precio === 0) {
           warnings.push(
             `Fila ${rowNum}: "${product.producto}" no tiene precio mayor definido, se usará 0`,
@@ -746,58 +837,73 @@ export class SalesService {
       );
     }
 
-    let cliente: Cliente | null = null;
-    if (meta.cliente && meta.cliente.nombre) {
-      const clienteRepo = this.dataSource.getRepository(Cliente);
-      cliente = clienteRepo.create({
-        nombre: meta.cliente.nombre,
-        ciNit: meta.cliente.ciNit ?? null,
-        celular: meta.cliente.celular ?? null,
-      });
-      cliente = await clienteRepo.save(cliente);
-    }
+    const savedId = await this.dataSource.transaction(async (manager) => {
+      const clienteRepo = manager.getRepository(Cliente);
+      const saleRepo = manager.getRepository(Sale);
+      const itemRepo = manager.getRepository(SaleItem);
+      const paymentRepo = manager.getRepository(Payment);
 
-    const saleItems: SaleItem[] = preview.items.map((it) =>
-      this.dataSource.getRepository(SaleItem).create({
-        productId: it.productId,
-        cantidad: it.cantidad,
-        precio: it.precio,
-        subtotal: it.cantidad * it.precio,
-      }),
-    );
-
-    const count = await this.saleRepo().count();
-    const sale = this.saleRepo().create({
-      codigo: `NV-${String(count + 1).padStart(6, '0')}`,
-      tipo: 'mayor',
-      total,
-      requiereFactura: meta.requiereFactura ?? false,
-      lugarEntrega: meta.lugarEntrega ?? null,
-      paraQuien: meta.paraQuien ?? null,
-      locationId,
-      usuarioId: user.id,
-      clienteId: cliente ? cliente.id : null,
-      items: saleItems,
-      pagos: pagos.map((p) =>
-        this.dataSource.getRepository(Payment).create({
-          metodo: p.metodo,
-          monto: p.monto,
-        }),
-      ),
-    });
-    const saved = await this.saleRepo().save(sale);
-
-    for (const it of preview.items) {
-      const newStock = await this.productsService.adjustStock(
-        it.productId,
-        locationId,
-        -it.cantidad,
-      );
-      if (location.tipo === 'tienda' && newStock.cantidad === 0) {
-        await this.createAutoRestock(it.productId, locationId, user.id);
+      let cliente: Cliente | null = null;
+      if (meta.cliente && meta.cliente.nombre) {
+        cliente = clienteRepo.create({
+          nombre: meta.cliente.nombre,
+          ciNit: meta.cliente.ciNit ?? null,
+          celular: meta.cliente.celular ?? null,
+        });
+        cliente = await clienteRepo.save(cliente);
       }
-    }
 
-    return this.findOne(saved.id);
+      const saleItems: SaleItem[] = preview.items.map((it) =>
+        itemRepo.create({
+          productId: it.productId,
+          cantidad: it.cantidad,
+          precio: it.precio,
+          subtotal: this.redondear2(it.cantidad * it.precio),
+        }),
+      );
+
+      const count = await saleRepo.count();
+      const sale = saleRepo.create({
+        codigo: `NV-${String(count + 1).padStart(6, '0')}`,
+        tipo: 'mayor',
+        total,
+        requiereFactura: meta.requiereFactura ?? false,
+        lugarEntrega: meta.lugarEntrega ?? null,
+        paraQuien: meta.paraQuien ?? null,
+        locationId,
+        usuarioId: user.id,
+        clienteId: cliente ? cliente.id : null,
+        items: saleItems,
+        pagos: pagos.map((p) =>
+          paymentRepo.create({ metodo: p.metodo, monto: p.monto }),
+        ),
+      });
+      const saved = await saleRepo.save(sale);
+
+      for (const it of preview.items) {
+        const newStock = await this.productsService.adjustStock(
+          it.productId,
+          locationId,
+          -it.cantidad,
+          manager,
+        );
+        if (location.tipo === 'tienda' && newStock.cantidad === 0) {
+          await this.createAutoRestock(
+            it.productId,
+            locationId,
+            user.id,
+            manager,
+          );
+        }
+      }
+
+      return saved.id;
+    });
+
+    return this.findOne(savedId);
+  }
+
+  private redondear2(n: number): number {
+    return Math.round(n * 100) / 100;
   }
 }

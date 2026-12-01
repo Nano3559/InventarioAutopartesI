@@ -47,8 +47,26 @@ export class User {
   @Column({ type: 'timestamp', nullable: true })
   faceRegisteredAt: Date | null;
 
+  /**
+   * Versión de consentimiento biométrico aceptada (B-AUD-04). Se guarda la
+   * versión del texto y la fecha para poder demostrar el consentimiento
+   * informado exigido por la Ley 26935.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  faceConsentVersion: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  faceConsentAt: Date | null;
+
   @Column({ type: 'boolean', default: true })
   activo: boolean;
+
+  /**
+   * Se incrementa para revocar todos los JWT vigentes del usuario
+   * (cambio de contraseña/rol/baja). Ver `JwtStrategy` (AUD3-SEG-007).
+   */
+  @Column({ type: 'int', default: 0 })
+  tokenVersion: number;
 
   @Column({ type: 'timestamp', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;

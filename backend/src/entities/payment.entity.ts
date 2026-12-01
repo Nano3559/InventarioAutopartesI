@@ -6,6 +6,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { Sale } from './sale.entity';
+import { numericTransformer } from '../common/numeric-transformer';
 
 @Entity('payments')
 export class Payment {
@@ -22,6 +23,11 @@ export class Payment {
   @Column()
   metodo: string;
 
-  @Column({ type: 'float' })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    transformer: numericTransformer,
+  })
   monto: number;
 }

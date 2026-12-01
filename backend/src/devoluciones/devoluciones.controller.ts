@@ -13,13 +13,16 @@ export class DevolucionesController {
   constructor(private devolucionesService: DevolucionesService) {}
 
   @Get()
-  findAll() {
-    return this.devolucionesService.findAll();
+  findAll(@CurrentUser() user: AuthUser) {
+    return this.devolucionesService.findAll(user);
   }
 
   @Get('sales')
-  findSales(@Query('search') search?: string) {
-    return this.devolucionesService.findSales(search);
+  findSales(
+    @Query('search') search: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.devolucionesService.findSales(search, user);
   }
 
   @Post()

@@ -13,6 +13,8 @@ import { memoryStorage } from 'multer';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthUser } from '../auth/current-user.decorator';
 import {
   PART_IMAGE_LIMIT,
   PartRecognitionService,
@@ -44,8 +46,11 @@ export class PartRecognitionController {
       },
     }),
   )
-  predict(@UploadedFile() file: Express.Multer.File | undefined) {
-    return this.recognition.predict(file);
+  predict(
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.recognition.predict(file, user.id);
   }
 
   @Get('health') health() {

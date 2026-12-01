@@ -119,6 +119,9 @@ export async function registrarRostro(
   for (const foto of fotos) {
     appendFile(form, 'fotos', foto);
   }
+  // El backend exige consentimiento explícito versionado (Ley 26935).
+  // La pantalla solo llama a esta función si el checkbox está marcado.
+  form.append('aceptaConsentimiento', 'true');
   // Todas las fotos de la sesión vienen de la misma cámara y el mismo óvalo, así
   // que el recorte de la primera vale para el lote. Sin esto ArcFace compararía
   // la escena completa y cualquier rostro emparentaría con cualquiera.

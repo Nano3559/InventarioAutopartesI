@@ -13,8 +13,8 @@ export class MovimientosController {
   constructor(private movimientosService: MovimientosService) {}
 
   @Get()
-  findAll() {
-    return this.movimientosService.findAll();
+  findAll(@CurrentUser() user: AuthUser) {
+    return this.movimientosService.findAll(user);
   }
 
   @Post()

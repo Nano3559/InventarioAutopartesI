@@ -11,6 +11,7 @@ import { User } from './user.entity';
 import { Cliente } from './cliente.entity';
 import { SaleItem } from './sale-item.entity';
 import { Payment } from './payment.entity';
+import { numericTransformer } from '../common/numeric-transformer';
 
 export type TipoVenta = 'menor' | 'mayor';
 
@@ -28,7 +29,12 @@ export class Sale {
   @Column({ type: 'varchar', default: 'menor' })
   tipo: TipoVenta;
 
-  @Column({ type: 'float' })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    transformer: numericTransformer,
+  })
   total: number;
 
   @Column({ default: false })

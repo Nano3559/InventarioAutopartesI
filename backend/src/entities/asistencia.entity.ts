@@ -49,6 +49,10 @@ export class Asistencia {
   @Column({ type: 'int', nullable: true })
   confirmadoPorId: number | null;
 
+  /** Motivo obligatorio del marcaje manual (auditoría, AUD3-SEG-043). */
+  @Column({ type: 'varchar', nullable: true })
+  motivo: string | null;
+
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'confirmadoPorId' })
   confirmadoPor: User | null;

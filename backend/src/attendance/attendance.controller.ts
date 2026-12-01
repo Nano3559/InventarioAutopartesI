@@ -67,6 +67,7 @@ export class AttendanceController {
    * pertenece la foto) y se salta el reconocimiento.
    */
   @Post('check')
+  @Roles('admin', 'terminal')
   @UseInterceptors(
     FileInterceptor('foto', {
       storage: memoryStorage(),
@@ -83,6 +84,8 @@ export class AttendanceController {
     @Body('tipo') tipo?: TipoAsistencia,
     @Body('locationId') locationId?: string,
     @Body('usuarioId') usuarioId?: string,
+    @Body('manual') manual?: string,
+    @Body('motivo') motivo?: string,
     @Body('cropX') cropX?: string,
     @Body('cropY') cropY?: string,
     @Body('cropTamano') cropTamano?: string,
@@ -96,7 +99,9 @@ export class AttendanceController {
       enteroOpcional(locationId),
       enteroOpcional(usuarioId),
       parsearRecorteCara(cropX, cropY, cropTamano),
-      user.id,
+      user,
+      manual === 'true' || manual === '1',
+      motivo,
     );
   }
 

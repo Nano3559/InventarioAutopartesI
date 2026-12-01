@@ -4,9 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
+import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
-import * as fs from 'fs';
 import * as path from 'path';
+import { createClient } from '@supabase/supabase-js';
 import { Factura } from '../entities/factura.entity';
 import { FacturaItem } from '../entities/factura-item.entity';
 import { Proveedor } from '../entities/proveedor.entity';
@@ -15,7 +16,7 @@ import { Inventory } from '../entities/inventory.entity';
 import { ProductsService } from '../products/products.service';
 import { LocationsService } from '../locations/locations.service';
 
-const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
+const EXTENSIONES_FACTURA = new Set(['.pdf', '.png', '.jpg', '.jpeg']);
 
 export interface FacturaItemInput {
   codigoFabrica: string;
@@ -40,11 +41,22 @@ export interface CreateFacturaInput {
 
 @Injectable()
 export class CostosService {
+  private supabase: ReturnType<typeof createClient>;
+  private bucket: string;
+
   constructor(
     @InjectDataSource() private dataSource: DataSource,
     private productsService: ProductsService,
     private locationsService: LocationsService,
-  ) {}
+    private config: ConfigService,
+  ) {
+    this.supabase = createClient(
+      this.config.get<string>('SUPABASE_URL')!,
+      this.config.get<string>('SUPABASE_KEY')!,
+    );
+    // Bucket privado: las facturas contienen datos de costos y proveedores.
+    this.bucket = this.config.get<string>('FACTURAS_BUCKET') || 'facturas';
+  }
 
   private repo() {
     return this.dataSource.getRepository(Factura);
@@ -98,13 +110,28 @@ export class CostosService {
     }
 
     let archivo: string | null = null;
+    let objetoSubido: string | null = null;
     if (file) {
-      if (!fs.existsSync(UPLOADS_DIR))
-        fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-      const ext = path.extname(file.originalname) || '.pdf';
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.pdf';
+      if (!EXTENSIONES_FACTURA.has(ext)) {
+        throw new BadRequestException(
+          'La factura debe ser un archivo PDF, PNG o JPG',
+        );
+      }
       const filename = `factura-${Date.now()}-${Math.round(Math.random() * 1000)}${ext}`;
-      fs.writeFileSync(path.join(UPLOADS_DIR, filename), file.buffer);
-      archivo = `/uploads/${filename}`;
+      const { error } = await this.supabase.storage
+        .from(this.bucket)
+        .upload(filename, file.buffer, {
+          contentType: file.mimetype || 'application/octet-stream',
+          upsert: false,
+        });
+      if (error) {
+        throw new BadRequestException(
+          `No se pudo subir la factura: ${error.message}`,
+        );
+      }
+      archivo = filename;
+      objetoSubido = filename;
     }
 
     try {
@@ -215,19 +242,45 @@ export class CostosService {
 
       return this.findOne(id);
     } catch (err) {
-      if (archivo) {
-        try {
-          fs.unlinkSync(path.join(UPLOADS_DIR, path.basename(archivo)));
-        } catch {
-          void 0;
-        }
+      if (objetoSubido) {
+        await this.supabase.storage
+          .from(this.bucket)
+          .remove([objetoSubido])
+          .catch(() => undefined);
       }
       throw err;
     }
   }
 
+  /** URL firmada temporal para ver/descargar la factura privada. */
+  async urlArchivo(id: number): Promise<{ url: string }> {
+    const factura = await this.findOne(id);
+    if (!factura.archivo) {
+      throw new NotFoundException('La factura no tiene archivo adjunto');
+    }
+    // Compatibilidad con facturas antiguas guardadas en /uploads.
+    if (factura.archivo.startsWith('/uploads/')) {
+      return { url: factura.archivo };
+    }
+    const { data, error } = await this.supabase.storage
+      .from(this.bucket)
+      .createSignedUrl(factura.archivo, 60 * 10);
+    if (error || !data?.signedUrl) {
+      throw new BadRequestException(
+        'No se pudo generar el enlace de la factura',
+      );
+    }
+    return { url: data.signedUrl };
+  }
+
   async remove(id: number) {
     const factura = await this.findOne(id);
+    if (factura.archivo && !factura.archivo.startsWith('/uploads/')) {
+      await this.supabase.storage
+        .from(this.bucket)
+        .remove([factura.archivo])
+        .catch(() => undefined);
+    }
     await this.repo().remove(factura);
     return { ok: true };
   }
