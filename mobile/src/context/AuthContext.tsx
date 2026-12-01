@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { User, UserRole } from '../types';
 import { login as apiLogin, me as apiMe } from '../api/auth';
+import { setOnUnauthorized } from '../api/client';
 import { saveToken, getToken, deleteToken } from '../storage/token';
 import { getTiqueadorActivo } from '../storage/terminal';
 
@@ -85,6 +86,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setTokenState(null);
   }, []);
+
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      void signOut();
+    });
+    return () => setOnUnauthorized(null);
+  }, [signOut]);
 
   const value = useMemo(
     () => ({ user, loading, token, signIn, signOut }),

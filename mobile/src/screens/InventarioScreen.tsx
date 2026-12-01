@@ -10,11 +10,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '../context/AuthContext';
 import { getProducts } from '../api/products';
 import { getLocations, type Location } from '../api/locations';
 import type { Product } from '../types/product';
+import type { RootStackParamList } from '../types/navigation';
 import {
   colors,
   space,
@@ -26,7 +28,7 @@ import {
 import { Header, Badge } from '../components';
 
 export default function InventarioScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { token } = useAuth();
   const [products, setProducts] = useState<Product[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
@@ -189,21 +191,32 @@ export default function InventarioScreen() {
         </View>
 
         {/* Conteo real de ubicaciones: salen de la BD, no de una constante */}
-        <Pressable
-          style={styles.expandButton}
-          onPress={() => toggleExpand(item.id)}
-        >
-          <Text style={styles.expandButtonText}>
-            {isExpanded
-              ? 'Ocultar stock por ubicación'
-              : `Ver stock en ${locations.length} ubicación${locations.length === 1 ? '' : 'es'}`}
-          </Text>
-          <Ionicons
-            name={isExpanded ? 'chevron-up' : 'chevron-down'}
-            size={16}
-            color={colors.primary}
-          />
-        </Pressable>
+        <View style={styles.cardActionsRow}>
+          <Pressable
+            style={[styles.expandButton, { flex: 1 }]}
+            onPress={() => toggleExpand(item.id)}
+          >
+            <Text style={styles.expandButtonText}>
+              {isExpanded
+                ? 'Ocultar stock por ubicación'
+                : `Ver stock en ${locations.length} ubicación${locations.length === 1 ? '' : 'es'}`}
+            </Text>
+            <Ionicons
+              name={isExpanded ? 'chevron-up' : 'chevron-down'}
+              size={16}
+              color={colors.primary}
+            />
+          </Pressable>
+          <Pressable
+            style={styles.detailButton}
+            onPress={() => navigation.navigate('ProductDetail', { productId: item.id })}
+            accessibilityRole="button"
+            accessibilityLabel={`Ver detalle de ${item.producto}`}
+          >
+            <Ionicons name="open-outline" size={16} color={colors.primary} />
+            <Text style={styles.expandButtonText}>Detalle</Text>
+          </Pressable>
+        </View>
 
         {/* Desglose de Stock por Ubicación.
 
@@ -463,15 +476,31 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginTop: 1,
   },
-  expandButton: {
+  cardActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
+    gap: space.sm,
     marginTop: space.sm,
     paddingTop: space.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
+  },
+  expandButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: space.xs,
+    gap: space.xs,
+  },
+  detailButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: space.xs,
+    paddingHorizontal: space.sm,
+    gap: 4,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.border,
   },
   expandButtonText: {
     fontSize: fontSize.caption,

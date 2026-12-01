@@ -322,6 +322,15 @@ flowchart TD
 | **AUD3-SEG-032** | **Los importes monetarios usan punto flotante.** Ventas, ítems y pagos almacenan valores susceptibles a errores de representación y comparaciones frágiles. | Media · P1 integridad | `backend/src/entities/sale.entity.ts:31-32`; `backend/src/entities/sale-item.entity.ts:33-37`; `backend/src/entities/payment.entity.ts:25-26` | Migrar dinero a `numeric/decimal` con escala definida o unidades enteras menores; centralizar redondeo y añadir pruebas de sumas/pagos límite. | Pendiente |
 | **AUD3-SEG-033** | **El mínimo privilegio financiero y multisede es insuficiente.** Roles operativos pueden consultar costos, márgenes, reportes y movimientos globales que exceden su sede o función. | Alta · P0 | `backend/src/costos/costos.controller.ts:29-42`; `backend/src/precios/precios.controller.ts:22-28`; `backend/src/reportes/reportes.controller.ts:10-18`; `backend/src/movimientos/movimientos.controller.ts:9-17` | Definir una matriz de capacidades por rol y filtrar en backend por sede. Separar precios comerciales de costos/márgenes internos y probar respuestas por rol. | Pendiente |
 | **AUD3-SEG-034** | **El registro facial puede dejar foto y embedding desincronizados ante un fallo.** La foto nueva se sube antes de guardar la entidad; si falla la persistencia, el objeto puede quedar asociado al estado anterior. | Alta · P1 privacidad | `backend/src/users/users.service.ts:281-301` | Usar objeto temporal y promoción/compensación, o borrar la nueva foto si falla el guardado. Versionar el pipeline del embedding y probar fallos de almacenamiento y base de datos. | Pendiente |
+| **AUD3-SEG-035** | **Los diagnósticos faciales exponen detalles internos innecesarios.** `/face/status` y `/face/warmup` están restringidos a admin, pero devuelven rutas absolutas de modelos, nombre del bucket y mensajes internos; además existe `/face/reindex`, omitido por documentación anterior. | Media · P1 | `backend/src/face/face.controller.ts:16-35`; `backend/src/face/face.service.ts:444-514` | Responder solo estados e identificadores no sensibles; enviar rutas y errores completos a logs protegidos. Revisar la necesidad, autorización reforzada y trazabilidad de `reindex`. | Pendiente |
+| **AUD3-SEG-036** | **Los modelos biométricos se descargan sin identidad criptográfica fija.** `prestart:prod` obtiene ArcFace y SCRFD desde ramas remotas `resolve/main` y acepta los artefactos por rango de tamaño, sin SHA-256 ni revisión inmutable. | Alta · P0 cadena de suministro | `backend/package.json:14-15`; `backend/scripts/ensure-arcface-model.mjs:17-33`; `backend/scripts/ensure-arcface-model.mjs:44-70` | Fijar cada descarga a un commit/release inmutable y SHA-256 esperado; verificar digest y tamaño antes del renombrado, fallar de forma segura y documentar origen, licencia, versión y hash. | Pendiente |
+| **AUD3-SEG-037** | **Varios filtros y listados carecen de DTO runtime, límites y paginación.** Permiten patrones `LIKE` amplios y retornan colecciones completas; las consultas observadas sí están parametrizadas, por lo que no se confirma SQL injection. | Media · P1 disponibilidad | `backend/src/products/products.service.ts:18-30`; `backend/src/products/products.service.ts:60-95`; `backend/src/sales/sales.service.ts:253-281`; `backend/src/devoluciones/devoluciones.service.ts:47-64` | Crear DTOs con longitudes y formatos, escapar `%`/`_` cuando deban ser literales, imponer paginación y máximos de respuesta, y probar búsquedas costosas. | Pendiente |
+| **AUD3-SEG-038** | **El tooling web tiene avisos y la aplicación desplegada carece de CSP.** El lockfile resuelve Vite 8.2.1; el audit completo informa dos paquetes HIGH de desarrollo, mientras `--omit=dev` informa cero. `vercel.json` solo configura el rewrite y no añade cabeceras. | Media · P1; Alta como agravante de XSS | `frontend/package.json:19-26`; `frontend/package-lock.json:1274-1280`; `frontend/vercel.json:1-5`; `frontend/index.html:3-12` | Actualizar Vite/tooling y proteger dev/CI sin presentar estas alertas como dependencias runtime. Configurar CSP y cabeceras apropiadas en Vercel; CSP complementa, no reemplaza, el escape contextual. | Pendiente |
+| **AUD3-SEG-039** | **FastAPI está expuesto mediante una credencial compartida y no recibe identidad del usuario final.** Exige API key en Render y sí limita bytes, tiempo y concurrencia global, pero no aplica cuota por cuenta; fuera de Render puede iniciar sin clave si se publica incorrectamente. | Alta · P1 | `ai-service/autoparts_ai/api.py:16-36`; `ai-service/autoparts_ai/upload_limit.py:12-57`; `backend/src/part-recognition/part-recognition.controller.ts:21-48`; `backend/src/part-recognition/part-recognition.service.ts:38-55`; `backend/src/part-recognition/part-recognition.service.ts:102-107` | Exigir autenticación de servicio en todo despliegue no local, rotar la clave, restringir red/orígenes y aplicar rate limiting por usuario/IP en NestJS antes del proxy. Corregir la contradicción documental sobre publicar Python. | Pendiente |
+| **AUD3-SEG-040** | **El cliente web permite destinos absolutos sin allowlist y el manejo de 401 está fragmentado.** `apiClient` adjunta Bearer a cualquier endpoint que empiece por `http`; no se confirmó un llamador actualmente controlable por usuario, pero es un sink de exfiltración latente. Varios servicios usan `fetch` directo y no ejecutan el cierre central ante 401. | Media · P1 | `frontend/src/api/client.ts:26-38`; `frontend/src/api/client.ts:53-82`; `frontend/src/services/sales.service.ts:104-166`; `frontend/src/services/products.service.ts:46-138`; `frontend/src/services/costos.service.ts:32-67`; `frontend/src/services/precios.service.ts:27-45` | Restringir solicitudes autenticadas al origen configurado, validar protocolo/origen de URLs remotas y centralizar multipart, blob, texto, timeout y expiración de sesión en un único cliente. | Pendiente |
+| **AUD3-SEG-041** | **La licencia y los derechos de uso del dataset de IA no están verificados.** El manifiesto registra `license: null`, no encontró archivos de licencia y mantiene la comprobación en Kaggle como pendiente. Esto demuestra incertidumbre legal, no una infracción ya probada. | Alta · P1 legal/compliance | `ai-service/config/dataset-summary.json:3-8`; `ai-service/config/dataset-summary.json:1711-1718`; `ai-service/README.md:27-31` | Antes de entrenar nuevamente, distribuir pesos o usar el modelo productivamente, conservar evidencia fechada de términos, autor, versión y permisos. Si no puede acreditarse, bloquear redistribución y sustituir el dataset. | Pendiente |
+| **AUD3-SEG-042** | **El seed incorpora una operación destructiva condicionada.** `TRUNCATE ... CASCADE` no ocurre siempre: requiere `--reset`; aun así, el datasource usa `synchronize: true` y no existe una barrera fuerte contra ejecutar el comando sobre una base compartida. | Alta · P0 si alcanza producción | `backend/src/seed.ts:60-80`; `backend/src/seed.ts:935-948` | Restringir el seed a desarrollo mediante comprobación explícita de entorno/host/base, exigir confirmación para reset y usar una cuenta sin privilegios destructivos en producción. | Pendiente |
+| **AUD3-SEG-043** | **El marcaje manual conserva atribución mínima, pero no autorización reforzada ni auditoría suficiente.** Requiere JWT admin y guarda `confirmadoPorId`; no exige reautenticación, motivo, evidencia, origen ni evento inmutable de antes/después. | Alta · P0 en el kiosco actual | `backend/src/attendance/attendance.controller.ts:38-40`; `backend/src/attendance/attendance.controller.ts:69-109`; `backend/src/attendance/attendance.service.ts:563-565`; `backend/src/attendance/attendance.service.ts:661-715` | Separar la corrección manual del flujo automático, exigir reautenticación/motivo y registrar un evento inmutable. Usar una sesión de terminal limitada en vez del token admin compartido. | Pendiente |
 
 ### B. Aspectos positivos confirmados en AUD-REV-03
 
@@ -340,9 +349,194 @@ flowchart TD
 | **1 — Integridad transaccional** | P0 | Transacciones y bloqueo de inventario en create/update/import, movimientos, solicitudes y devoluciones; precio decidido en servidor; trazabilidad y límite acumulado de devoluciones. |
 | **2 — Fronteras de entrada** | P0/P1 | DTOs runtime, límites de Excel/uploads, verificación real de imágenes, sanitización de notas/impresión, rate limiting y CORS/Helmet. |
 | **3 — Sesiones e infraestructura** | P1 | Revocación/versionado de JWT, estrategia segura de cookies si se adopta, health/readiness, `DB_SYNC=false`, TLS verificable y migraciones. |
-| **4 — Dependencias y privacidad** | P1 | Triage de `npm audit --omit=dev`, actualización controlada, política de supresión/retención biométrica, pruebas de ausencia de campos sensibles. |
+| **4 — Dependencias, cadena de suministro y privacidad** | P1 | Triage de audits runtime/tooling, actualización controlada, hashes fijos de modelos, verificación de licencia del dataset, política de supresión/retención biométrica y pruebas de ausencia de campos sensibles. |
 | **5 — Cierre verificable** | P1/P2 | E2E de autorización multisede, concurrencia y seguridad; actualizar API/arquitectura/entornos; conservar evidencia de comandos y volver a puntuar CVSS. |
 
 ### D. Criterio de cierre de esta revisión
 
 Ningún hallazgo de esta sección pasa a “Corregido” solo por cambiar documentación o UI. Se requiere evidencia del control en backend/infraestructura, pruebas reproducibles, revisión de efectos laterales y actualización documental coordinada. Los resultados de `npm audit` son una fotografía dependiente de fecha y lockfile, no una demostración automática de explotabilidad.
+
+### E. Revalidación del listado adicional recibido el 24/11/2026
+
+> Esta tabla conserva la trazabilidad de los 22 puntos reportados posteriormente. “Duplicado” significa que el riesgo ya estaba documentado en AUD-REV-03; no implica que esté corregido.
+
+| # | Punto revalidado | Dictamen | Referencia consolidada / corrección |
+| :--- | :--- | :--- | :--- |
+| 1 | JWT con fallback hardcoded | **Confirmado · duplicado** | AUD3-SEG-005. |
+| 2 | Secretos versionados y supuesto token Vercel | **Parcial** | `mobile/credentials.json` y `usuario_cliente_modelo.txt` están rastreados: AUD3-SEG-017. No se confirmó token Vercel en `frontend/.env.local`: está ignorado, no rastreado y solo contiene configuración pública de URL. Revisar dashboard/CI e historial por separado. |
+| 3 | XSS almacenado en notas/reportes y robo de JWT | **Confirmado · duplicado** | AUD3-SEG-016; `localStorage` amplifica el impacto según AUD3-SEG-010. No constituye evidencia de explotación ya ocurrida. |
+| 4 | Bypass facial y carnets reasignables | **Confirmado · duplicado** | AUD3-SEG-012 y AUD3-SEG-013. |
+| 5 | Precio decidido por cliente y stock no transaccional | **Confirmado · duplicado** | AUD3-SEG-004 y AUD3-SEG-014. |
+| 6 | IDOR al consultar/editar ventas de otra tienda | **Confirmado · duplicado** | AUD3-SEG-015. También alcanza detalle y nota. |
+| 7 | Módulos sin filtro de tienda | **Confirmado con alcance parcial · duplicado** | AUD3-SEG-033. Ventas listadas y solicitudes sí tienen algunos filtros; movimientos, costos, devoluciones, dashboard y detalles de stock mantienen exposición global. |
+| 8 | JWT sin revalidación y logout sin revocación | **Confirmado · duplicado** | AUD3-SEG-007. No existe revocación de servidor y los claims duran hasta ocho horas. |
+| 9 | Login sin throttling/lockout | **Confirmado · duplicado** | AUD3-SEG-008. Preferir límites por IP/cuenta y demora progresiva; un lockout rígido puede convertirse en DoS. |
+| 10 | CORS abierto | **Confirmado · duplicado** | AUD3-SEG-008. Severidad actual media con Bearer; aumenta si se adoptan cookies con credenciales. |
+| 11 | TLS sin validar certificado y DB sync por defecto | **Confirmado · duplicado** | AUD3-SEG-020 y AUD3-SEG-021. |
+| 12 | Seed destructivo y contraseñas conocidas | **Confirmado con matiz** | Credenciales: AUD3-SEG-031. El `TRUNCATE` solo ocurre con `--reset`: AUD3-SEG-042. |
+| 13 | Excel sin límites y SVG aceptado | **Parcial** | Excel sin límites: AUD3-SEG-006/019. El filtro `image/*` admite por declaración MIME tipos como SVG, cubierto por AUD3-SEG-025; no se demostró todavía un exploit SVG almacenado y debe validarse con una reproducción segura. |
+| 14 | Consentimiento, liveness y retención biométrica | **Confirmado · duplicado** | AUD3-SEG-018 y AUD3-SEG-023; AUD3-FUN-017. |
+| 15 | Marcaje manual sin reautenticación/auditoría | **Parcial** | AUD3-SEG-043. Sí registra `confirmadoPorId`, pero carece de motivo, reautenticación y evento de auditoría completo. |
+| 16 | `/face/status` filtra configuración interna | **Confirmado · nuevo** | AUD3-SEG-035. La ruta requiere admin, por lo que la severidad se modera. |
+| 17 | ONNX descargados sin hash fijo | **Confirmado · nuevo** | AUD3-SEG-036. |
+| 18 | Filtros sin DTO, LIKE y sin paginación | **Confirmado parcialmente** | DTOs: AUD3-SEG-022; límites/paginación: AUD3-SEG-037. Los `LIKE` están parametrizados: no se confirmó SQL injection. |
+| 19 | Vite 8.2.1, avisos HIGH y sin CSP | **Confirmado con matiz** | AUD3-SEG-038. Los avisos son de tooling/dev y `--omit=dev` da cero en frontend; la falta de CSP sí afecta producción y agrava XSS. |
+| 20 | FastAPI público, clave compartida y sin límite por usuario | **Confirmado con controles compensatorios** | AUD3-SEG-039. Sí existen API key en Render y límites globales de bytes, tiempo y concurrencia; falta cuota por usuario y aislamiento de red. |
+| 21 | URLs sin allowlist y 401 inconsistente | **Confirmado parcialmente** | AUD3-SEG-040. El sink de URL absoluta existe, pero no se confirmó un llamador controlado por usuario. |
+| 22 | Dataset IA sin licencia verificada | **Confirmado · nuevo** | AUD3-SEG-041. Es incertidumbre legal documentada, no prueba automática de infracción. |
+
+### F. Plan de remediación del equipo — AUD-PLAN-01-20261125
+
+> **Fecha de planificación:** 25/11/2026
+>
+> **Horizonte:** cuatro ciclos de cinco días laborables. Las fechas son ventanas de trabajo y revisión, **no promesas de despliegue en producción**.
+>
+> **Alcance:** tratamiento de P0/P1, limpieza y coherencia documental identificados por AUD-REV-03. Este plan no cambia todavía el estado `Pendiente` de ningún hallazgo.
+
+#### F.1 Capacidad comprobable y limitación de atribución
+
+`git shortlog -sne --all`, unificando alias por correo, muestra **tres integrantes que implementan**:
+
+| Integrante | Alias observados | Frente principal observado |
+| :--- | :--- | :--- |
+| **Brian** | `Brian`, `Brian159T` — mismo correo | Backend NestJS, Render, IA y servicios |
+| **Raul** | `Raulez3104` — correo personal y alias `noreply` | Mobile, Supabase, CI y aportes puntuales de backend |
+| **Marco** | `Techmo0808` | Frontend web, UX, reportes, documentación y QA |
+
+No se identifica un cuarto autor de implementación en los commits locales. El **docente** se incorpora al plan como revisor externo y gate de entrega, no como implementador. Git local conserva autores y commits, pero no las reviews, aprobaciones o conversaciones de Pull Requests de GitHub; además, `gh` CLI no está instalado en este entorno. Por ello, la identidad y actividad histórica del docente no pueden atribuirse a partir de commits ni verificarse localmente. Su participación futura debe quedar registrada en la revisión/acta del ciclo.
+
+#### F.2 Principios de reparto y ejecución
+
+1. **Un dueño por archivo durante una ventana activa.** La tabla asigna superficies exclusivas. Si una tarea necesita un archivo reservado por otra, queda bloqueada hasta que el PR anterior se integre y la rama siguiente se actualice desde `main`.
+2. **Contrato backend antes que clientes.** Brian publica primero DTO, autorización, errores y contrato API; Raul y Marco adaptan móvil/web después de que ese PR esté mergeado o, excepcionalmente, contra un contrato congelado adjunto al PR.
+3. **Una tarea, una rama, un PR pequeño.** Formato `feature/aud-<código-en-minúsculas>-<resumen>`; por ejemplo, `feature/aud-b-aud-01-secretos-jwt`. No se agrupan dos códigos en una rama.
+4. **No mezclar remediación con limpieza masiva.** Secretos, transacciones, clientes, dependencias, artefactos y documentación se integran en PR separados para facilitar revisión y reversión.
+5. **Revisión cruzada obligatoria.** Brian revisa contratos de Raul/Marco que consuman o modifiquen API; Raul revisa flujos físicos, cámara, terminal y móvil; Marco revisa UX, textos, accesibilidad y documentación. Nadie aprueba su propio PR.
+6. **Docente como gate, no como autor.** Al final de cada ciclo revisa checklist, evidencia y riesgos residuales. Solo el docente acepta explícitamente riesgos externos de licencia, privacidad o infraestructura para la entrega académica; aceptar un riesgo no equivale a corregir el hallazgo.
+7. **Sin merge incompleto.** Si una tarea no alcanza su criterio de cierre en cinco días, vuelve a `Bloqueada/Replanificar`; no se reduce el control ni se declara corregido para cumplir la fecha.
+
+#### F.3 Calendario y tareas (Plan Rebalanceado en 3 Oleadas)
+
+> **Actualización (25/11/2026):** Se reorganizó el plan en **3 oleadas** para eliminar bloqueos artificiales, balancear la carga técnica (~33% por integrante pasando `B-AUD-02`, escape HTML de notas y `B-AUD-05` a Marco y Raul) e incorporar los hallazgos `AUD3-SEG-044` a `050` y `AUD3-FUN-020/021/023`.
+
+| Oleada | Responsable y tareas — una rama por código | Hallazgos AUD3 cubiertos | Entregable y archivos reservados | Dependencia | Criterio de cierre |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Oleada 1 — Paralelo total (Contención y limpieza segura)**<br>25/11–02/12/2026 | **Brian**<br>**B-AUD-01** `feature/aud-b-aud-01-jwt-config`: eliminar fallback JWT, validar secretos, `DB_SYNC=false`, null-check/activo en `GET /auth/me`, barrera de `seed.ts` y plan TLS.<br>*Contratos:* publicar JSON congelado de Terminal, Asistencia y Precios/Devoluciones. | SEG-005, 007, 020, 021, 028, 031, 042, 044 | B-AUD-01 reserva `backend/src/auth/**`, `backend/src/app.module.ts`, `backend/src/seed.ts` y docs de entorno asociadas. | Ninguna (arranca día 1). | Arranque falla sin secreto válido; `/auth/me` devuelve 401 si no existe o está inactivo; `DB_SYNC` no sincroniza por omisión; contratos congelados publicados. |
+| **Oleada 1 — Paralelo total (Contención y limpieza segura)**<br>25/11–02/12/2026 | **Raul**<br>**R-AUD-01** `feature/aud-r-aud-01-rotacion-keystore`: rotar keystore/cuenta expuesta y retirar `mobile/credentials.json` y `usuario_cliente_modelo.txt` del índice.<br>**R-AUD-05** `feature/aud-r-aud-05-red-mobile`: timeouts, cierre global en 401 y cleartext HTTP solo en desarrollo.<br>**R-AUD-08** `feature/aud-r-aud-08-deps-mobile-ci`: triage/actualización de deps móviles y checks CI.<br>**R-AUD-09a** `feature/aud-r-aud-09a-limpieza-segura`: retirar 181 archivos de `node_modules/` raíz, `expo-web.log` y `.pyc` (sin tocar `backend/uploads/`). | SEG-011, 017; FUN-014, 015, 016, 022; LIM-001, 002, 007, 008, 009 | R-AUD-01 reserva `mobile/credentials.json`, `usuario_cliente_modelo.txt` y config EAS.<br>R-AUD-05 reserva `mobile/src/api/client.ts`, `AuthContext.tsx` y `mobile/app.json`.<br>R-AUD-08 reserva `mobile/package*.json`.<br>R-AUD-09a reserva índice raíz/logs/`.pyc`. | Ninguna (arranca día 1). | Secretos rotados/retirados; 401 cierra sesión en móvil; prod no permite HTTP claro; `git ls-files` sin `node_modules/`, logs ni `.pyc`; `tsc` y `expo export` verdes. |
+| **Oleada 1 — Paralelo total (Contención y limpieza segura)**<br>25/11–02/12/2026 | **Marco**<br>**B-AUD-02** `feature/aud-b-aud-02-joins-sensibles`: columnas privadas (`select: false`) en `User` y joins explícitos sin campos sensibles.<br>**M-AUD-01** `feature/aud-m-aud-01-escape-impresion`: escapar HTML de nota en `sales.service.ts` + eliminar `document.write` en frontend.<br>**M-AUD-02** `feature/aud-m-aud-02-csp-web`: CSP/cabeceras en Vercel, corregir `<a href>` en búsqueda por imagen y allowlist de origen en `client.ts`.<br>**M-AUD-06** `feature/aud-m-aud-06-rbac-web`: alinear ruta `/inventario` para rol `inventario` y menús.<br>**M-AUD-08** `feature/aud-m-aud-08-limpieza-frontend`: retirar `App.css`/assets muertos y actualizar tooling.<br>**M-AUD-09a** `feature/aud-m-aud-09a-notebook-duplicado`: eliminar `.ipynb` duplicado de raíz. | SEG-003, 010, 011, 016, 038, 040; FUN-001, 009, 012, 014; LIM-003, 006 | B-AUD-02 reserva `user.entity.ts` y joins de usuario en `sales`, `movimientos`, `devoluciones` y `solicitudes`.<br>M-AUD-01 reserva `sales.service.ts` (solo método de nota HTML) y páginas de impresión en `frontend/src/pages/**`.<br>M-AUD-02/06/08/09a reservan `vercel.json`, `client.ts`, `SearchByImagePage.tsx`, `routes/**`, `Sidebar.tsx`, assets muertos y `.ipynb` raíz. | Ninguna (arranca día 1; Marco secuencia `B-AUD-02` → `M-AUD-01` en `sales.service.ts`). | Tests prueban ausencia de `password`/`embedding`/`facePhoto`; sin `document.write` ni XSS en nota; CSP no rompe flujos; navegación interna conserva sesión; `/inventario` accesible al rol; build/lint verdes. |
+| **Oleada 2 — Núcleo Backend y Preparación Cliente**<br>03/12–11/12/2026 | **Brian**<br>**B-AUD-03** `feature/aud-b-aud-03-sesion-terminal`: rol/sesión de terminal de mínimo privilegio, sede fija y revocación.<br>**B-AUD-04** `feature/aud-b-aud-04-asistencia-auditable`: separar marcaje biométrico/manual, validar `locationId`, corregir `ILIKE` parcial, fijar `TZ=America/La_Paz`, consentimiento versionado y calibración FAR/FRR (`0.8`).<br>**B-AUD-06** `feature/aud-b-aud-06-stock-transaccional`: transacciones/bloqueo de inventario en ventas, movimientos y solicitudes; auditoría en ajustes de stock/precios.<br>**B-AUD-07** `feature/aud-b-aud-07-precios-devoluciones`: precio server-side, dinero decimal y devoluciones acumuladas/atómicas.<br>**B-AUD-08** `feature/aud-b-aud-08-autorizacion-multisede`: BOLA/IDOR, filtros por sede y mínimo privilegio financiero. | SEG-004, 007, 009, 012, 013, 014, 015, 018, 023, 024, 030, 032, 033, 034, 043, 045, 046, 047, 050; FUN-002, 003, 004, 005, 010, 011, 017, 019 | B-AUD-03 reserva auth/guards/terminal.<br>B-AUD-04 reserva `attendance/**`, `users.service.ts` (registro facial) y migración de auditoría/consentimiento.<br>B-AUD-06 reserva servicios de stock/ventas/movimientos/solicitudes.<br>B-AUD-07 reserva reglas de precio/devolución y entidades monetarias.<br>B-AUD-08 reserva policies/consultas multisede. | Orden interno: B-AUD-03 → B-AUD-04; y B-AUD-06 → B-AUD-07 → B-AUD-08. | Token de terminal no accede a admin; biométrico no acepta `usuarioId`; `TZ` correcta en turno noche; transacciones/concurrencia sin stock negativo ni doble despacho; precios server-side; tienda no lee/edita otra sede. |
+| **Oleada 2 — Núcleo Backend y Preparación Cliente**<br>03/12–11/12/2026 | **Raul**<br>**R-AUD-06** `feature/aud-r-aud-06-tienda-activa-mobile`: exigir `tiendaActiva` en POS/`VentaMayorScreen`, conectar/depurar `ProductDetail`/`SalesEdit`, permisos en `ProductDetailScreen` y resolver `SearchByImageScreen` sin `placehold.co`.<br>**R-AUD-03** `feature/aud-r-aud-03-cliente-terminal`: adaptar sesión de terminal y salida segura.<br>**R-AUD-04 + R-AUD-02** `feature/aud-r-aud-04-flujo-biometrico`: enviar foto sin `usuarioId`, separar corrección manual, consentimiento explícito y retirar bypass/carnets locales tras validar flujo real en tablet. | SEG-012, 013, 018, 024, 043; FUN-003, 004, 006, 010, 011, 017, 020, 021, 023 | Reserva `mobile/src/screens/**`, `mobile/src/context/**`, `mobile/src/storage/terminal.ts` y `carnets.ts`.<br>*Infra:* preparar bucket privado en Supabase para facturas (`B-AUD-09`). | R-AUD-06 independiente desde día 1.<br>R-AUD-03 espera B-AUD-03.<br>R-AUD-04/02 espera B-AUD-04 (no apagar `usuarioId` hasta validar dispositivo real). | Admin/tienda en móvil no venden sin sede; botones respetan rol; kiosco solo usa sesión limitada y flujo biométrico real sin carnets locales. |
+| **Oleada 2 — Núcleo Backend y Preparación Cliente**<br>03/12–11/12/2026 | **Marco**<br>**M-AUD-05** `feature/aud-m-aud-05-sede-activa-web`: selector obligatorio de sede para admin y stock por sede en POS/Mayor.<br>**M-AUD-09b** `feature/aud-m-aud-09b-dataset-ruta`: mover `dataset_entrenamiento.csv` a `notebooks/` actualizando extractor y entrenador.<br>**M-AUD-03 + M-AUD-07** `feature/aud-m-aud-03-qa-integrado`: matriz QA web de login/401/403, sede, precios, devoluciones e IDOR. | SEG-004, 009, 014, 015, 033; FUN-010; LIM-004; DOC-001 | M-AUD-05 reserva páginas web de ventas.<br>M-AUD-09b reserva `dataset_entrenamiento.csv`, `notebooks/train_predictive_model.py`, `backend/scripts/extract_training_data.js` y `docs/configuracion-modelo-prediccion.md`.<br>M-AUD-03/07 reserva checklists/QA. | M-AUD-05 y M-AUD-09b independientes desde día 1.<br>QA final espera B-AUD-03/04/07/08. | Admin web elige sede antes de vender; entrenamiento lee dataset desde `notebooks/`; matriz 401/403/sede aprobada. |
+| **Oleada 3 — Hardening, Limpieza Final y Cierre**<br>12/12–18/12/2026 | **Brian**<br>**B-AUD-09** `feature/aud-b-aud-09-uploads-dtos`: límites uploads/Excel, verificación real de imágenes, DTOs `class-validator`, paginación, Helmet/CORS/throttler, regla de último `admin` activo y facturas en bucket privado Supabase con descarga autenticada.<br>**B-AUD-10** `feature/aud-b-aud-10-modelos-fastapi`: SHA-256 fijo de modelos ONNX, cuotas FastAPI y acreditar/documentar licencia del dataset y *domain shift*. | SEG-006, 008, 011, 019, 022, 025, 026, 036, 037, 039, 041, 047, 049, 050; FUN-007, 008; DOC-003 | B-AUD-09 reserva controllers/DTOs de upload/listados y `costos/**`.<br>B-AUD-10 reserva scripts de modelos y `ai-service/`. | B-AUD-09 independiente tras Oleada 2; B-AUD-10 requiere decisión docente sobre licencia antes de distribuir. | Archivos falsos/grandes fallan; facturas accesibles vía URL firmada; modelos validan SHA-256 fijo; licencia acreditada o riesgo aceptado. |
+| **Oleada 3 — Hardening, Limpieza Final y Cierre**<br>12/12–18/12/2026 | **Raul**<br>**B-AUD-05** `feature/aud-b-aud-05-health-readiness`: health/liveness/readiness acotados, puerto fijo en `main.ts` y diagnósticos faciales sin rutas internas.<br>**R-AUD-07** `feature/aud-r-aud-07-errores-financieros-mobile`: adaptar mensajes de precio/descuento/devolución y conflictos de concurrencia sin reintentar POST.<br>**R-AUD-09b** `feature/aud-r-aud-09b-limpieza-uploads`: retirar los 42 archivos de `backend/uploads/` del índice y endurecer check CI de artefactos prohibidos. | SEG-004, 009, 014, 026, 029, 035, 048; FUN-014; LIM-007, 011 | B-AUD-05 reserva `app.controller.ts`, `main.ts` y `face.controller/service.ts` (solo diagnósticos).<br>R-AUD-07 reserva servicios/pantallas móviles de ventas y devoluciones.<br>R-AUD-09b reserva `backend/uploads/` e ignores/CI. | B-AUD-05 independiente tras Oleada 2.<br>R-AUD-07 espera B-AUD-06/07.<br>R-AUD-09b espera B-AUD-09 (confirmar fixtures vs facturas reales). | Puerto no salta silenciosamente; `/health` y `/face/status` sin rutas internas; móvil no duplica ventas; `git ls-files` libre de facturas runtime. |
+| **Oleada 3 — Hardening, Limpieza Final y Cierre**<br>12/12–18/12/2026 | **Marco**<br>**M-AUD-10** `feature/aud-m-aud-10-docs-cierre`: alinear `backend/schema.sql`, retirar/clasificar spikes obsoletos en `backend/spike/`, consolidar `README.md`, `AGENTS.md` y `docs/` (SCRFD, clases reales, `expo-camera`, estados verificables) y cerrar evidencia para el **gate docente**. | SEG-027; LIM-005, 007, 010, 012; DOC-001 a DOC-008; FUN-007, 008, 018 | M-AUD-10 es dueño exclusivo de `docs/**`, `README.md`, `AGENTS.md`, `backend/schema.sql` y limpieza acordada de `backend/spike/`. | M-AUD-10 es la última tarea tras todos los merges de Oleada 3. | `schema.sql` coincide con entidades; sin referencias rotas a spikes/40 clases/bwip móvil; estados local/integración/producción diferenciados; gate docente aprobado. |
+
+#### F.4 Orden de dependencias obligatorio
+
+```text
+Oleada 1 (100% paralelo — sin esperas entre devs)
+Brian: B-AUD-01 + contratos congelados
+Raul:  R-AUD-01 + R-AUD-05 + R-AUD-08 + R-AUD-09a
+Marco: B-AUD-02 ─► M-AUD-01 + M-AUD-02 + M-AUD-06 + M-AUD-08 + M-AUD-09a
+
+Oleada 2 (Backend núcleo + Clientes en paralelo donde no hay contrato nuevo)
+Brian: B-AUD-03 ─► B-AUD-04 ─────────────────► R-AUD-03 ─► R-AUD-04 + R-AUD-02
+       B-AUD-06 ─► B-AUD-07 ─► B-AUD-08 ─────► M-AUD-03/07 (QA)
+Raul:  R-AUD-06 (independiente) + infra bucket facturas
+Marco: M-AUD-05 (independiente) + M-AUD-09b (independiente)
+
+Oleada 3 (Hardening + Limpieza final + Cierre)
+Brian: B-AUD-09 ─► R-AUD-09b (limpieza backend/uploads)
+       B-AUD-10 ───────────────────────────────────┐
+Raul:  B-AUD-05 (independiente)                    │
+       R-AUD-07 (tras B-AUD-06/07) ────────────────┼─► M-AUD-10 ─► gate docente final
+```
+
+Una dependencia no autoriza trabajo simultáneo sobre el mismo archivo. El consumidor puede preparar pruebas/maquetas en archivos propios usando el contrato congelado, pero debe rebasar su rama sobre `main` después del merge del contrato y resolver cualquier divergencia antes del PR.
+
+#### F.5 Matriz RACI simplificada
+
+Leyenda: **R** ejecuta, **A** responde por el resultado, **C** consulta/revisa, **I** informado, **G** gate externo.
+
+| Frente | Brian | Raul | Marco | Docente |
+| :--- | :---: | :---: | :---: | :---: |
+| Backend, auth, DB, transacciones y contratos API | **R/A** | C | C | G |
+| Mobile, dispositivo, cámara, terminal, EAS/Supabase operativo | C | **R/A** | C | G |
+| Frontend web, UX, accesibilidad, reportes y CSP web | C | C | **R/A** | G |
+| IA de servicios/modelos, hash y FastAPI | **R/A** | C | I | G |
+| CI, secretos móviles y limpieza del índice | C | **R/A** | C | G |
+| Documentación consolidada y matriz QA | C | C | **R/A** | G |
+| Riesgo externo de licencia, privacidad o infraestructura | R | C | C | **A/G** |
+
+El `A/G` docente significa aceptar o rechazar el riesgo para la entrega tras recibir evidencia; no implementar la solución ni declarar técnicamente corregido un hallazgo.
+
+#### F.6 Definition of Done y gate por ciclo
+
+Cada tarea sigue `docs/git-convention.md`: rama desde `main` actualizado, una tarea por rama, commit lógico en español, PR revisado y sin secretos. Antes de mergear:
+
+| Superficie afectada | Verificación mínima obligatoria |
+| :--- | :--- |
+| **Backend** | `npm run build` + `npm run lint` + `npm test`; añadir e2e focalizados cuando cambien auth, RBAC, transacciones, uploads o rutas. |
+| **Frontend** | `npm run build` + `npm run lint`; prueba manual/e2e del flujo y de estados 401/403/error cuando aplique. |
+| **Mobile** | `npx tsc --noEmit` + `npx expo export`; prueba en dispositivo para cámara, SecureStore, kiosco, orientación o red. |
+| **IA Python** | `pytest`, `pip check`, hash/model-info y una inferencia controlada; no usar test para justificar producción. |
+| **Limpieza** | `git ls-files` demuestra ausencia del artefacto; builds/checks de módulos afectados permanecen verdes. |
+| **Documentación/entidades/entorno** | Actualizar docs en el mismo PR; si cambian entidades, migración y `schema.sql` alineados; si cambia entorno, no versionar valores reales. |
+
+Checklist del **gate docente** al final de cada ciclo:
+
+- [ ] Todos los PR del ciclo tienen aprobación cruzada y nadie aprobó el propio.
+- [ ] Se adjuntan comandos/resultados de DoD, pruebas negativas y riesgos residuales.
+- [ ] No aparecen secretos, biometría, facturas reales, tokens ni artefactos pesados en el diff.
+- [ ] Contratos API y clientes coinciden; rutas/entidades/entorno tienen documentación actualizada.
+- [ ] Los hallazgos solo cambian de estado con evidencia; un riesgo aceptado se registra como tal, no como “Corregido”.
+- [ ] Licencia de dataset/modelos, privacidad biométrica e infraestructura externa tienen decisión explícita: acreditado, bloqueado o aceptado temporalmente con responsable y revisión.
+
+#### F.7 Tablero de estados
+
+| Estado | Regla de entrada | Regla de salida |
+| :--- | :--- | :--- |
+| **Backlog** | Tarea identificada, aún sin ciclo activo | Priorizada y con dueño/archivos definidos |
+| **Lista** | Dependencias cumplidas y rama puede partir de `main` | Primer commit de implementación |
+| **En curso** | Una persona trabaja en la rama | PR abierto con DoD local |
+| **Bloqueada** | Falta contrato, decisión externa, credencial o archivo reservado | Bloqueo documentado y resuelto; no se hace merge parcial |
+| **En revisión cruzada** | PR pequeño, checks verdes y evidencia adjunta | Aprobación del revisor asignado; autor no aprueba |
+| **Gate docente** | Todos los PR del ciclo revisados | Checklist aceptado o tareas devueltas |
+| **Integrada** | Merge a `main` y verificación post-merge verde | Revalidación del hallazgo correspondiente |
+| **Riesgo aceptado** | Solo para dependencia/licencia/privacidad/infra externa, con evidencia | Fecha/condición de nueva revisión; no equivale a corregido |
+| **Cerrada** | Control implementado y hallazgo revalidado con evidencia | Estado final registrado en auditoría |
+
+Estado inicial al aprobar este plan: todas las tareas están en **Backlog** y todos los hallazgos AUD3 conservan **Pendiente**. El tablero debe mantenerse en el PR/medio acordado por el equipo; este documento no afirma que las ramas, revisiones o despliegues ya existan.
+
+#### F.8 Backlog P2 posterior a los cuatro ciclos
+
+Los siguientes trabajos no deben desplazar P0/P1 salvo que bloqueen el DoD:
+
+| Backlog P2 | Alcance |
+| :--- | :--- |
+| **AUD-P2-01** | Unificar servicios frontend duplicados (`api/` frente a `services/`) después de estabilizar contratos. |
+| **AUD-P2-02** | Conectar o retirar el centro de notificaciones local; definir fuente, sincronización y caducidad. |
+| **AUD-P2-03** | Revisar orientación por pantalla y mejoras no críticas de UX/accesibilidad del kiosco. |
+| **AUD-P2-04** | Sustituir README de plantilla y completar estructura raíz sin duplicar documentación técnica. |
+| **AUD-P2-05** | Automatizar detector de drift entre entidades, migraciones, `schema.sql`, API y documentación. |
+| **AUD-P2-06** | Mejorar métricas, observabilidad y dashboards sin exponer rutas, secretos ni datos personales. |
+| **AUD-P2-07** | Evaluar persistencia web de sesión/notificaciones solo después de decidir arquitectura same-site/cookies. |
+
+La salida del Ciclo 3 es una base candidata a revalidación y entrega, no una promesa de publicación. Cualquier despliegue requiere checks verdes, gate docente, secretos rotados, migraciones ensayadas, rollback definido y una prueba posterior en el entorno objetivo.
+
+---
+
+### G. Hallazgos complementarios incorporados (25/11/2026)
+
+> Esta sección registra brechas técnicas adicionales verificadas por inspección estática del código que no figuraban de forma explícita en `AUD-REV-03`, junto con la tarea del plan `AUD-PLAN-01` donde deben absorberse.
+
+| ID | Dictamen | Severidad / prioridad | Evidencia | Corrección requerida | Tarea asignada | Estado |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **AUD3-SEG-044** | **`GET /api/auth/me` falla con 500 si el usuario fue eliminado.** `me()` invoca `safeUser(full!)` sin comprobar `null` ni `activo === false`. | Media · P1 | `backend/src/auth/auth.controller.ts:28-32`; `backend/src/auth/auth.service.ts:59-64` | Validar existencia y estado `activo` antes de serializar; responder `401 Unauthorized` si no existe o fue dado de baja. | `B-AUD-01` | Pendiente |
+| **AUD3-SEG-045** | **Cálculo de fecha diaria en asistencia depende de la zona horaria del proceso.** `rangoDelDia()` usa `new Date()` local; en servidores UTC (Render), el turno noche de Bolivia (20:00–23:59) cae en el día siguiente. | Alta · P1 | `backend/src/attendance/attendance.service.ts:80-116` | Fijar zona horaria explícita (`America/La_Paz`) en las consultas/agregaciones de fecha o configurar y validar `TZ` en despliegue. | `B-AUD-04` / `B-AUD-05` | Pendiente |
+| **AUD3-SEG-046** | **Falta validar pertenencia de sede en marcaje manual y riesgo de homónimo en registro facial por `ILIKE`.** El marcaje manual no verifica que el usuario pertenezca al `locationId` indicado, y el registro facial por nombre usa coincidencia parcial `%nombre%` / `apellido IS NULL`. | Alta · P0 | `backend/src/attendance/attendance.service.ts:563-565`; `backend/src/users/users.service.ts:165-177` | Validar pertenencia/permiso de sede en marcaje manual y exigir confirmación explícita (o `usuarioId` exacto) en lugar de resolver automáticamente coincidencias parciales. | `B-AUD-04` | Pendiente |
+| **AUD3-SEG-047** | **Sin auditoría en ajustes manuales de stock/precios y sin protección contra quedarse sin `admin` activo.** `PATCH /products/:id/stock` no registra motivo ni valor previo; `users` permite desactivar o eliminar al último administrador. | Media · P1 | `backend/src/products/products.controller.ts:137-144`; `backend/src/users/users.controller.ts:85-93` | Registrar evento de auditoría (actor, antes/después, motivo) en ajustes de stock y precios; bloquear baja/cambio de rol si no queda otro `admin` activo. | `B-AUD-06` / `B-AUD-09` | Pendiente |
+| **AUD3-SEG-048** | **Puerto autoincremental en arranque puede ocultar fallos en health checks.** Si `PORT` está ocupado, `bootstrap()` intenta `p + 1` en lugar de fallar rápido. | Baja · P2 | `backend/src/main.ts:20-33` | Fallar en arranque ante `EADDRINUSE` en producción (mantener fallback solo si se habilita explícitamente en desarrollo local). | `B-AUD-05` | Pendiente |
+| **AUD3-SEG-049** | **Adjuntos de facturas en `/uploads/` son inaccesibles vía HTTP.** `CostosService` persiste `archivo = '/uploads/...'` en disco local, pero `main.ts` no sirve estáticos ni existe endpoint autenticado de descarga. | Alta · P1 | `backend/src/costos/costos.service.ts:100-108`; `backend/src/costos/costos.controller.ts:35-43`; `backend/src/main.ts:6-16` | Migrar almacenamiento a bucket privado (Supabase) y exponer descarga autenticada por rol (`admin`) con URL firmada o stream controlado. | `B-AUD-09` | Pendiente |
+| **AUD3-SEG-050** | **Falta cifrado a nivel de aplicación para `embedding` y evaluación formal FAR/FRR / *domain shift*.** Los vectores biométricos en `jsonb` no tienen cifrado de aplicación, no hay curva FAR/FRR que justifique el umbral `0.8` ni evaluación de *domain shift* de las clases Kaggle respecto al catálogo real. | Media · P1 | `backend/src/entities/user.entity.ts:39-41`; `backend/src/common/constants.ts`; `ai-service/README.md` | Evaluar cifrado de `embedding` en reposo, documentar medición FAR/FRR con rostros reales para calibrar el umbral y registrar alcance/limitaciones de clases del modelo de autopartes. | `B-AUD-04` / `B-AUD-10` | Pendiente |
+

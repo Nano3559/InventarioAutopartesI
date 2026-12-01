@@ -14,6 +14,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { searchByImage, type ImageSearchResult } from '../api/products';
+import { resolveImageUrl } from '../config';
 import { getToken } from '../storage/token';
 import {
   colors,
@@ -118,15 +119,18 @@ export default function SearchByImageScreen({ embebido = false }: SearchByImageS
     setHasSearched(false);
   };
 
-  const renderResult = ({ item, index }: { item: ImageSearchResult; index: number }) => (
-    <View style={styles.resultCard}>
-      <Image
-        source={{
-          uri: item.product.imagen || `https://placehold.co/80x80/141b24/8b96a5?text=${index + 1}`,
-        }}
-        style={styles.resultThumb}
-      />
-      <View style={styles.resultInfo}>
+  const renderResult = ({ item }: { item: ImageSearchResult }) => {
+    const imageUrl = resolveImageUrl(item.product.imagen);
+    return (
+      <View style={styles.resultCard}>
+        {imageUrl ? (
+          <Image source={{ uri: imageUrl }} style={styles.resultThumb} />
+        ) : (
+          <View style={[styles.resultThumb, styles.resultThumbPlaceholder]}>
+            <Ionicons name="image-outline" size={24} color={colors.textMuted} />
+          </View>
+        )}
+        <View style={styles.resultInfo}>
         <Text style={styles.resultName}>{item.product.producto}</Text>
         <Text style={styles.resultDetail}>
           {item.product.marca} · {item.product.modelo} · {item.product.codigoFabrica}
@@ -154,7 +158,8 @@ export default function SearchByImageScreen({ embebido = false }: SearchByImageS
         </View>
       </View>
     </View>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -239,9 +244,9 @@ export default function SearchByImageScreen({ embebido = false }: SearchByImageS
                 <Text style={styles.resultsHeader}>
                   {results.length} producto(s) encontrado(s)
                 </Text>
-                {results.map((r, idx) => (
+                {results.map((r) => (
                   <View key={r.product.id}>
-                    {renderResult({ item: r, index: idx })}
+                    {renderResult({ item: r })}
                   </View>
                 ))}
               </>
@@ -447,6 +452,12 @@ const styles = StyleSheet.create({
     height: 64,
     borderRadius: radius.sm,
     backgroundColor: colors.bg,
+  },
+  resultThumbPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   resultInfo: {
     flex: 1,

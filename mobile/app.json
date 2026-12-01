@@ -19,7 +19,6 @@
       },
       "package": "com.autopartes.pro",
       "predictiveBackGestureEnabled": false,
-      "usesCleartextTraffic": true,
       "permissions": [
         "INTERNET",
         "CAMERA"

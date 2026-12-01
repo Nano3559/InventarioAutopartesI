@@ -12,8 +12,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
 import { getSales, getSale, getNotaVenta, type Sale, type SaleDetail, type PaymentDetail } from '../api/sales';
+import type { RootStackParamList } from '../types/navigation';
 import { getToken } from '../storage/token';
 import {
   colors,
@@ -33,7 +35,7 @@ import * as Sharing from 'expo-sharing';
 type TipoFilter = '' | 'menor' | 'mayor';
 
 export default function SalesHistoryScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user } = useAuth();
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
@@ -287,6 +289,19 @@ export default function SalesHistoryScreen() {
                       </>
                     )}
                   </Pressable>
+                  {(user?.rol === 'admin' || user?.rol === 'tienda' || user?.rol === 'inventario') && (
+                    <Pressable
+                      style={styles.modalBtn}
+                      onPress={() => {
+                        const saleId = selectedSale.id;
+                        setSelectedSale(null);
+                        navigation.navigate('SalesEdit', { saleId });
+                      }}
+                    >
+                      <Ionicons name="create-outline" size={iconSize.md} color={colors.primary} />
+                      <Text style={styles.modalBtnText}>Editar</Text>
+                    </Pressable>
+                  )}
                   <Pressable style={[styles.modalBtn, styles.modalBtnClose]} onPress={() => setSelectedSale(null)}>
                     <Text style={styles.modalBtnCloseText}>Cerrar</Text>
                   </Pressable>
