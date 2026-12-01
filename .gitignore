@@ -17,6 +17,8 @@
 node_modules/
 .pnp
 .pnp.js
+__pycache__/
+*.py[cod]
 
 # ------------------------------------------------------------
 # Builds y salidas de compilación
