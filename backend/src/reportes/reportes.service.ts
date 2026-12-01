@@ -8,6 +8,7 @@ import { Sale } from '../entities/sale.entity';
 import { SaleItem } from '../entities/sale-item.entity';
 import { Solicitud } from '../entities/solicitud.entity';
 import { Factura } from '../entities/factura.entity';
+import type { AuthUser } from '../auth/current-user.decorator';
 
 export interface StockUbicacion {
   locationId: number;
@@ -125,13 +126,51 @@ export class ReportesService {
     return this.dataSource.getRepository(SaleItem);
   }
 
-  async dashboard(): Promise<DashboardResponse> {
+  async dashboard(user?: AuthUser): Promise<DashboardResponse> {
+    const rol = user?.rol ?? 'admin';
+    const tiendaId = rol === 'tienda' ? (user?.tiendaId ?? null) : undefined;
+    const incluirValor = rol === 'admin';
+
+    if (rol === 'tienda' && tiendaId === null) {
+      return {
+        inventario: {
+          totalProductos: 0,
+          sinStock: 0,
+          stockBajo: 0,
+          valorInventario: 0,
+          stockPorTienda: [],
+          stockPorAlmacen: [],
+        },
+        ventas: {
+          hoy: { cantidad: 0, total: 0 },
+          mes: { cantidad: 0, total: 0 },
+          porTienda: [],
+          porMarca: [],
+          porVehiculo: [],
+        },
+        solicitudesPendientes: 0,
+      };
+    }
+
+    const emptyVentas: ResumenVentas = {
+      hoy: { cantidad: 0, total: 0 },
+      mes: { cantidad: 0, total: 0 },
+      porTienda: [],
+      porMarca: [],
+      porVehiculo: [],
+    };
+
     const [inventario, ventas, solicitudesPendientes] = await Promise.all([
-      this.resumenInventario(),
-      this.resumenVentas(),
-      this.dataSource
-        .getRepository(Solicitud)
-        .count({ where: { estado: 'Pendiente' } }),
+      this.resumenInventario(tiendaId ?? undefined, incluirValor),
+      rol === 'inventario'
+        ? Promise.resolve(emptyVentas)
+        : this.resumenVentas(tiendaId ?? undefined),
+      this.dataSource.getRepository(Solicitud).count({
+        where:
+          rol === 'tienda' && tiendaId !== null && tiendaId !== undefined
+            ? { estado: 'Pendiente', tiendaId }
+            : { estado: 'Pendiente' },
+      }),
     ]);
     return { inventario, ventas, solicitudesPendientes };
   }
@@ -294,11 +333,21 @@ export class ReportesService {
     }));
   }
 
-  private async resumenInventario(): Promise<ResumenInventario> {
-    const stockRows = await this.dataSource
+  private async resumenInventario(
+    tiendaId?: number,
+    incluirValor = true,
+  ): Promise<ResumenInventario> {
+    const qb = this.dataSource
       .getRepository(Product)
       .createQueryBuilder('p')
-      .leftJoin(Inventory, 'i', 'i.productId = p.id')
+      .leftJoin(
+        Inventory,
+        'i',
+        tiendaId !== undefined
+          ? 'i.productId = p.id AND i.locationId = :tiendaId'
+          : 'i.productId = p.id',
+        tiendaId !== undefined ? { tiendaId } : undefined,
+      )
       .select('p.id', 'id')
       .addSelect('p.costo', 'costo')
       .addSelect('p.stockMinimo', 'stockMinimo')
@@ -306,13 +355,14 @@ export class ReportesService {
       .where('p.activo = :activo', { activo: true })
       .groupBy('p.id')
       .addGroupBy('p.costo')
-      .addGroupBy('p.stockMinimo')
-      .getRawMany<{
-        id: number;
-        costo: string;
-        stockMinimo: string;
-        total: string;
-      }>();
+      .addGroupBy('p.stockMinimo');
+
+    const stockRows = await qb.getRawMany<{
+      id: number;
+      costo: string;
+      stockMinimo: string;
+      total: string;
+    }>();
 
     let sinStock = 0;
     let stockBajo = 0;
@@ -322,19 +372,23 @@ export class ReportesService {
       const minimo = Number(row.stockMinimo);
       if (total === 0) sinStock++;
       else if (total <= minimo) stockBajo++;
-      valor += total * Number(row.costo);
+      if (incluirValor) {
+        valor += total * Number(row.costo);
+      }
     }
 
     const [stockPorTienda, stockPorAlmacen] = await Promise.all([
-      this.stockPorTipoUbicacion('tienda'),
-      this.stockPorTipoUbicacion('almacen'),
+      this.stockPorTipoUbicacion('tienda', tiendaId),
+      tiendaId !== undefined
+        ? Promise.resolve([] as StockUbicacion[])
+        : this.stockPorTipoUbicacion('almacen'),
     ]);
 
     return {
       totalProductos: stockRows.length,
       sinStock,
       stockBajo,
-      valorInventario: this.round2(valor),
+      valorInventario: incluirValor ? this.round2(valor) : 0,
       stockPorTienda,
       stockPorAlmacen,
     };
@@ -342,8 +396,9 @@ export class ReportesService {
 
   private async stockPorTipoUbicacion(
     tipo: 'tienda' | 'almacen',
+    tiendaId?: number,
   ): Promise<StockUbicacion[]> {
-    const rows = await this.dataSource
+    const qb = this.dataSource
       .getRepository(Location)
       .createQueryBuilder('l')
       .leftJoin(Inventory, 'i', 'i.locationId = l.id')
@@ -351,7 +406,13 @@ export class ReportesService {
       .addSelect('l.nombre', 'nombre')
       .addSelect('COUNT(DISTINCT i.productId)', 'productos')
       .addSelect('COALESCE(SUM(i.cantidad), 0)', 'totalStock')
-      .where('l.tipo = :tipo', { tipo })
+      .where('l.tipo = :tipo', { tipo });
+
+    if (tiendaId !== undefined) {
+      qb.andWhere('l.id = :tiendaId', { tiendaId });
+    }
+
+    const rows = await qb
       .groupBy('l.id')
       .addGroupBy('l.nombre')
       .orderBy('l.nombre', 'ASC')
@@ -370,45 +431,60 @@ export class ReportesService {
     }));
   }
 
-  private async resumenVentas(): Promise<ResumenVentas> {
+  private async resumenVentas(tiendaId?: number): Promise<ResumenVentas> {
     const [hoyRow, mesRow] = await Promise.all([
-      this.totalPorPeriodo('CAST(s.fecha AS date) = CURRENT_DATE'),
+      this.totalPorPeriodo('CAST(s.fecha AS date) = CURRENT_DATE', tiendaId),
       this.totalPorPeriodo(
         "date_trunc('month', s.fecha) = date_trunc('month', CURRENT_DATE)",
+        tiendaId,
       ),
     ]);
 
     const [porTienda, porMarca, porVehiculo] = await Promise.all([
-      this.ventasMesPorTienda(),
-      this.ventasMesPorMarca(),
-      this.ventasMesPorVehiculo(),
+      this.ventasMesPorTienda(tiendaId),
+      this.ventasMesPorMarca(tiendaId),
+      this.ventasMesPorVehiculo(tiendaId),
     ]);
 
     return { hoy: hoyRow, mes: mesRow, porTienda, porMarca, porVehiculo };
   }
 
-  private async totalPorPeriodo(condicion: string): Promise<VentasPeriodo> {
-    const row = await this.saleRepo()
+  private async totalPorPeriodo(
+    condicion: string,
+    tiendaId?: number,
+  ): Promise<VentasPeriodo> {
+    const qb = this.saleRepo()
       .createQueryBuilder('s')
       .select('COUNT(*)', 'cantidad')
       .addSelect('COALESCE(SUM(s.total), 0)', 'total')
-      .where(condicion)
-      .getRawOne<{ cantidad: string; total: string }>();
+      .where(condicion);
+    if (tiendaId !== undefined) {
+      qb.andWhere('s."locationId" = :tiendaId', { tiendaId });
+    }
+    const row = await qb.getRawOne<{ cantidad: string; total: string }>();
     return {
       cantidad: Number(row?.cantidad ?? 0),
       total: this.round2(Number(row?.total ?? 0)),
     };
   }
 
-  private async ventasMesPorTienda(): Promise<VentasPorTienda[]> {
-    const rows = await this.saleRepo()
+  private async ventasMesPorTienda(
+    tiendaId?: number,
+  ): Promise<VentasPorTienda[]> {
+    const qb = this.saleRepo()
       .createQueryBuilder('s')
       .innerJoin('s.location', 'l')
       .select('s.locationId', 'locationId')
       .addSelect('l.nombre', 'nombre')
       .addSelect('COUNT(*)', 'cantidad')
       .addSelect('COALESCE(SUM(s.total), 0)', 'total')
-      .where("date_trunc('month', s.fecha) = date_trunc('month', CURRENT_DATE)")
+      .where(
+        "date_trunc('month', s.fecha) = date_trunc('month', CURRENT_DATE)",
+      );
+    if (tiendaId !== undefined) {
+      qb.andWhere('s."locationId" = :tiendaId', { tiendaId });
+    }
+    const rows = await qb
       .groupBy('s.locationId')
       .addGroupBy('l.nombre')
       .orderBy('total', 'DESC')
@@ -427,18 +503,24 @@ export class ReportesService {
     }));
   }
 
-  private baseVentasMesItems() {
-    return this.saleItemRepo()
+  private baseVentasMesItems(tiendaId?: number) {
+    const qb = this.saleItemRepo()
       .createQueryBuilder('si')
       .innerJoin('si.sale', 's')
       .innerJoin('si.product', 'p')
       .where(
         "date_trunc('month', s.fecha) = date_trunc('month', CURRENT_DATE)",
       );
+    if (tiendaId !== undefined) {
+      qb.andWhere('s."locationId" = :tiendaId', { tiendaId });
+    }
+    return qb;
   }
 
-  private async ventasMesPorMarca(): Promise<VentasPorMarca[]> {
-    const rows = await this.baseVentasMesItems()
+  private async ventasMesPorMarca(
+    tiendaId?: number,
+  ): Promise<VentasPorMarca[]> {
+    const rows = await this.baseVentasMesItems(tiendaId)
       .select('p.marca', 'marca')
       .addSelect('SUM(si.cantidad)', 'unidades')
       .addSelect('COALESCE(SUM(si.subtotal), 0)', 'total')
@@ -453,8 +535,10 @@ export class ReportesService {
     }));
   }
 
-  private async ventasMesPorVehiculo(): Promise<VentasPorVehiculo[]> {
-    const rows = await this.baseVentasMesItems()
+  private async ventasMesPorVehiculo(
+    tiendaId?: number,
+  ): Promise<VentasPorVehiculo[]> {
+    const rows = await this.baseVentasMesItems(tiendaId)
       .select('p.marca', 'marca')
       .addSelect('p.modelo', 'modelo')
       .addSelect('SUM(si.cantidad)', 'unidades')
