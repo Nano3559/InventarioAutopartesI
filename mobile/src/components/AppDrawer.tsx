@@ -4,6 +4,12 @@ import { DrawerContentScrollView, type DrawerContentComponentProps } from '@reac
 import { DrawerActions } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTiqueador } from '../context/TiqueadorContext';
+import { crearSesionTerminal } from '../api/terminal';
+import {
+  getTerminal,
+  saveTerminalSession,
+  setTiqueadorAdminEmail,
+} from '../storage/terminal';
 import AdminPasswordGate from './AdminPasswordGate';
 import {
   colors,
@@ -85,7 +91,7 @@ const roleColors: Record<string, string> = {
 };
 
 export default function AppDrawer(props: DrawerContentComponentProps) {
-  const { user, signOut } = useAuth();
+  const { user, clearAdminSession, signOut } = useAuth();
   const { entrar } = useTiqueador();
   const { state, navigation } = props;
   const activeRoute = state.routes[state.index]?.name;
@@ -216,7 +222,27 @@ export default function AppDrawer(props: DrawerContentComponentProps) {
         motivo="La tablet queda en modo tiqueador: solo se puede marcar asistencia. Para volver a la aplicación completa hay que pedir la contraseña otra vez."
         confirmar="Entrar al tiqueador"
         onCancel={() => setPidiendoTiqueador(false)}
-        onSuccess={() => {
+        onSuccess={async (adminToken, adminUser) => {
+          const terminal = await getTerminal();
+          if (terminal) {
+            const sesion = await crearSesionTerminal(
+              {
+                locationId: terminal.tiendaId,
+                etiqueta: terminal.tiendaNombre,
+              },
+              adminToken,
+            );
+            await saveTerminalSession({
+              id: sesion.id,
+              token: sesion.token,
+              locationId: sesion.locationId,
+              locationNombre: sesion.locationNombre,
+              adminEmail: adminUser.email,
+              creadoEn: new Date().toISOString(),
+            });
+          }
+          await setTiqueadorAdminEmail(adminUser.email);
+          await clearAdminSession();
           setPidiendoTiqueador(false);
           entrar();
         }}

@@ -146,20 +146,18 @@ function RootNavigator() {
     );
   }
 
+  // Modo tiqueador (R-AUD-03): se evalúa antes que `!user` porque la tablet en
+  // kiosco no conserva el JWT de administrador (opera con sesión de terminal).
+  if (enTiqueador) {
+    return <AttendanceScreen modoTiqueador onSalir={salir} />;
+  }
+
   if (!user) {
     return (
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Login" component={LoginScreen} />
       </Stack.Navigator>
     );
-  }
-
-  // Modo tiqueador (tarea R9): la tablet de la tienda deja de mostrar la app y
-  // queda solo con la pantalla de marcaje. Se cambia **el árbol entero**, no una
-  // ruta del drawer, para que no quede forma de volver atrás con el gesto: la
-  // única salida es el botón "Salir", que pide la contraseña del admin.
-  if (enTiqueador) {
-    return <AttendanceScreen modoTiqueador onSalir={salir} />;
   }
 
   return (
