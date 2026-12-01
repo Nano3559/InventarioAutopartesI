@@ -1,0 +1,24 @@
+name: Verificacion de artefactos prohibidos
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  artefactos-prohibidos:
+    name: Sin artefactos ni secretos en git ls-files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verificar git ls-files
+        run: |
+          PROHIBIDOS=$(git ls-files | grep -v '^notebooks/\.venv-predictive/' | grep -E '^(node_modules/|backend/uploads/)|(\.pyc$|__pycache__/|\.log$)|(^|/)(credentials\.json|\.env|\.env\.local)$|\.(jks|p12|p8|keystore)$' || true)
+          if [ -n "$PROHIBIDOS" ]; then
+            echo "::error::Se detectaron artefactos prohibidos versionados en Git:"
+            echo "$PROHIBIDOS"
+            exit 1
+          fi
+          echo "OK: 0 artefactos prohibidos en git ls-files."

@@ -7,7 +7,6 @@
 #
 #  NOTA: NO se ignoran (se versionan intencionalmente):
 #    - `frontend/.env.production` (URL de producción para Vercel)
-#    - `backend/uploads/*` ya versionado (imágenes del seed)
 #  Las plantillas `.env.example` NO se versionan por decisión del equipo.
 # ============================================================
 
