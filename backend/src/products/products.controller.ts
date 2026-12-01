@@ -19,6 +19,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { multerImagenes } from '../common/image-upload';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthUser } from '../auth/current-user.decorator';
 import { ProductsService } from './products.service';
 import { DemandPredictionService } from './demand-prediction.service';
 import { PredictSuccessDto } from './dto/predict-success.dto';
@@ -138,9 +140,16 @@ export class ProductsController {
   @Roles('admin', 'inventario')
   adjustStock(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { locationId: number; cantidad: number },
+    @Body() body: { locationId: number; cantidad: number; motivo?: string },
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.productsService.adjustStock(id, body.locationId, body.cantidad);
+    return this.productsService.ajustarStockManual(
+      id,
+      Number(body.locationId),
+      Number(body.cantidad),
+      user.id,
+      body.motivo,
+    );
   }
 
   @Patch(':id/toggle-active')

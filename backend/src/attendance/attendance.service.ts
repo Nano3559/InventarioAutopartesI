@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -18,6 +19,11 @@ import {
 } from '../common/constants';
 import type { MetodoAsistencia, TipoAsistencia } from '../common/constants';
 import { evaluarCoincidencia, type RecorteCara } from '../face/face-embedding';
+import {
+  finDiaBolivia,
+  inicioDiaBolivia,
+  rangoDiaBolivia,
+} from '../common/fecha-bolivia';
 
 const LIMITE_PAGINA_MAX = 200;
 
@@ -46,21 +52,34 @@ export interface AttendanceUpdate {
   metodo?: MetodoAsistencia;
   confianza?: number | null;
   confirmadoPorId?: number | null;
+  /** Motivo de la corrección manual (obligatorio si se toca la persona). */
+  motivo?: string;
 }
 
-/** `2026-09-30` → `2026-09-30 00:00:00` en el formato de `timestamp` de Postgres. */
+/** Actor autenticado que ejecuta el marcaje. */
+export interface AttendanceActor {
+  id: number;
+  rol: string;
+  scope?: 'user' | 'terminal';
+  tiendaId?: number | null;
+}
+
+/**
+ * `2026-09-30` → límite del día **de Bolivia** en formato `timestamp` de
+ * Postgres (AUD3-SEG-045). Un ISO completo se respeta tal cual.
+ */
 function aTimestamp(iso: string, finDeDia: boolean): string {
   const soloFecha = /^\d{4}-\d{2}-\d{2}$/.test(iso);
-  const base = soloFecha
-    ? `${iso}T${finDeDia ? '23:59:59.999' : '00:00:00.000'}`
-    : iso;
-  const fecha = new Date(base);
+  if (soloFecha) {
+    const { inicio, fin } = rangoDiaBolivia(iso);
+    const fecha = finDeDia ? fin : inicio;
+    return fecha.toISOString().slice(0, 23).replace('T', ' ');
+  }
+  const fecha = new Date(iso);
   if (Number.isNaN(fecha.getTime())) {
     throw new BadRequestException(`Fecha inválida: ${iso}`);
   }
-  return soloFecha
-    ? fecha.toISOString().slice(0, 23).replace('T', ' ')
-    : fecha.toISOString();
+  return fecha.toISOString();
 }
 
 function enteroPositivo(valor: unknown, nombre: string): number {
@@ -72,47 +91,19 @@ function enteroPositivo(valor: unknown, nombre: string): number {
 }
 
 /**
- * Día local (00:00:00.000 → 23:59:59.999) a partir de `YYYY-MM-DD`.
- * Se arma con `new Date(y, m-1, d)` y no con `new Date('2026-10-03')` a propósito:
- * la forma ISO se parsea como **medianoche UTC**, que en Bolivia (UTC-4) es el día
- * anterior y dejaría el dashboard corrido un día.
+ * Día en zona horaria de Bolivia (UTC-4) a partir de `YYYY-MM-DD`.
+ * Delega en `rangoDiaBolivia` para no depender del TZ del proceso.
  */
 function rangoDelDia(fecha?: string): {
   inicio: Date;
   fin: Date;
   etiqueta: string;
 } {
-  const hoy = new Date();
-  const iso = fecha?.trim();
-  let dia: Date;
-  if (!iso) {
-    dia = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
-  } else {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-      throw new BadRequestException(
-        `fecha inválida: "${iso}". Se espera YYYY-MM-DD`,
-      );
-    }
-    const [anio, mes, diaNumero] = iso.split('-').map(Number);
-    dia = new Date(anio, mes - 1, diaNumero);
-    // `new Date(2026, 12, 1)` no falla: rueda a enero de 2027. El round-trip
-    // detecta eso y el 31 de febrero, que JS normaliza al 3 de marzo.
-    if (
-      dia.getFullYear() !== anio ||
-      dia.getMonth() !== mes - 1 ||
-      dia.getDate() !== diaNumero
-    ) {
-      throw new BadRequestException(`fecha inválida: ${iso}`);
-    }
+  try {
+    return rangoDiaBolivia(fecha);
+  } catch (err) {
+    throw new BadRequestException((err as Error).message);
   }
-  const fin = new Date(dia);
-  fin.setDate(fin.getDate() + 1);
-  fin.setTime(fin.getTime() - 1);
-  return {
-    inicio: dia,
-    fin,
-    etiqueta: `${dia.getFullYear()}-${String(dia.getMonth() + 1).padStart(2, '0')}-${String(dia.getDate()).padStart(2, '0')}`,
-  };
 }
 
 @Injectable()
@@ -486,6 +477,24 @@ export class AttendanceService {
       asistencia.confianza = null;
       // Si nadie lo confirmó explícitamente, el admin que edita es el confirmante.
       if (!asistencia.confirmadoPorId) asistencia.confirmadoPorId = actorId;
+      // AUD3-SEG-046: la persona corregida debe pertenecer a la sede del marcaje.
+      if (asistencia.locationId !== null) {
+        const dueno = await this.usuariosRepo.findOne({
+          where: { id: asistencia.usuarioId },
+        });
+        if (
+          dueno &&
+          dueno.tiendaId !== null &&
+          dueno.tiendaId !== asistencia.locationId
+        ) {
+          throw new BadRequestException(
+            `El usuario pertenece a la sede ${dueno.tiendaId}, no a la ${asistencia.locationId}.`,
+          );
+        }
+      }
+    }
+    if (body.motivo !== undefined) {
+      asistencia.motivo = body.motivo?.trim() || null;
     }
 
     await this.asistenciaRepo.save(asistencia);
@@ -511,10 +520,9 @@ export class AttendanceService {
     usuarioId: number,
     fechaBase: Date,
   ): Promise<TipoAsistencia> {
-    const inicio = new Date(fechaBase);
-    inicio.setHours(0, 0, 0, 0);
-    const fin = new Date(fechaBase);
-    fin.setHours(23, 59, 59, 999);
+    // Día de Bolivia, no el día local del servidor (AUD3-SEG-045).
+    const inicio = inicioDiaBolivia(fechaBase);
+    const fin = finDiaBolivia(fechaBase);
     const ultimo = await this.asistenciaRepo.findOne({
       where: {
         usuarioId,
@@ -544,7 +552,9 @@ export class AttendanceService {
     locationId?: number | null,
     usuarioId?: number | null,
     recorte?: RecorteCara | null,
-    actorId?: number | null,
+    actor?: AttendanceActor | null,
+    manual?: boolean,
+    motivo?: string,
   ) {
     if (tipo !== undefined && !TIPOS_ASISTENCIA.includes(tipo)) {
       throw new BadRequestException(
@@ -560,8 +570,57 @@ export class AttendanceService {
       );
     }
 
+    // Una sesión de terminal queda clavada a su sede: no puede marcar en otra.
+    if (actor?.scope === 'terminal') {
+      if (!actor.tiendaId) {
+        throw new ForbiddenException(
+          'La sesión de terminal no tiene una sede asignada.',
+        );
+      }
+      if (
+        locationId !== null &&
+        locationId !== undefined &&
+        locationId !== actor.tiendaId
+      ) {
+        throw new ForbiddenException(
+          'La terminal solo puede marcar en su propia sede.',
+        );
+      }
+      locationId = actor.tiendaId;
+    }
+
+    // El camino biométrico NUNCA acepta `usuarioId`: si viene, es un marcaje
+    // manual que debe declararse como tal, exigir rol admin y un motivo
+    // (AUD3-SEG-012/043). Un token de terminal no puede saltear el rostro.
     if (usuarioId !== null && usuarioId !== undefined) {
-      return this.registrarManual(usuarioId, tipo, locationId, actorId);
+      if (manual !== true) {
+        throw new BadRequestException(
+          'Enviar usuarioId es un marcaje manual: además hay que enviar manual=true y un motivo. Para el marcaje biométrico no envíes usuarioId.',
+        );
+      }
+      if (!actor || actor.scope === 'terminal' || actor.rol !== 'admin') {
+        throw new ForbiddenException(
+          'Solo un administrador puede registrar un marcaje manual.',
+        );
+      }
+      const motivoLimpio = (motivo ?? '').trim();
+      if (motivoLimpio.length < 5) {
+        throw new BadRequestException(
+          'El marcaje manual requiere un motivo (mínimo 5 caracteres).',
+        );
+      }
+      return this.registrarManual(
+        usuarioId,
+        tipo,
+        locationId,
+        actor.id,
+        motivoLimpio,
+      );
+    }
+    if (manual === true) {
+      throw new BadRequestException(
+        'manual=true requiere indicar usuarioId y un motivo.',
+      );
     }
 
     const analisis = await this.faceService.analizarRostro(file, recorte);
@@ -662,7 +721,8 @@ export class AttendanceService {
     usuarioId: number,
     tipo: TipoAsistencia | undefined,
     locationId: number | null | undefined,
-    actorId: number | null | undefined,
+    actorId: number,
+    motivo: string,
   ) {
     enteroPositivo(usuarioId, 'usuarioId');
     const usuario = await this.usuariosRepo.findOne({
@@ -673,18 +733,30 @@ export class AttendanceService {
         `usuarioId ${usuarioId} no existe o está dado de baja (activo = false)`,
       );
     }
+    // AUD3-SEG-046: no se puede marcar a alguien en una sede que no es la suya.
+    if (
+      locationId !== null &&
+      locationId !== undefined &&
+      usuario.tiendaId !== null &&
+      usuario.tiendaId !== locationId
+    ) {
+      throw new BadRequestException(
+        `El usuario pertenece a la sede ${usuario.tiendaId}, no a la ${locationId}.`,
+      );
+    }
     const fecha = new Date();
     const tipoFinal =
       tipo ?? (await this.determinarTipoAutomatico(usuario.id, fecha));
     const guardada = await this.asistenciaRepo.save(
       this.asistenciaRepo.create({
         usuarioId: usuario.id,
-        locationId: locationId ?? null,
+        locationId: locationId ?? usuario.tiendaId ?? null,
         fecha,
         tipo: tipoFinal,
         metodo: 'manual',
         confianza: null,
-        confirmadoPorId: actorId ?? null,
+        confirmadoPorId: actorId,
+        motivo,
       }),
     );
     return {

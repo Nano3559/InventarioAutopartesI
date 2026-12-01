@@ -47,7 +47,8 @@ export class PreciosService {
   constructor(private productsService: ProductsService) {}
 
   async findAll(filters: ProductFilters): Promise<FilaPrecio[]> {
-    const products = await this.productsService.findAll(filters);
+    const resultado = await this.productsService.findAll(filters);
+    const products = Array.isArray(resultado) ? resultado : resultado.items;
     return products.map((p) => this.toFila(p));
   }
 

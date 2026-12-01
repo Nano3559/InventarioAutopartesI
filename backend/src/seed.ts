@@ -938,8 +938,32 @@ async function clearAll(): Promise<void> {
   );
 }
 
+/**
+ * Barrera de seguridad del seed (AUD3-SEG-031/042).
+ *
+ * El seed crea cuentas con contraseñas conocidas y puede hacer `TRUNCATE`.
+ * Nunca debe correr contra una base compartida/producción sin una confirmación
+ * explícita. Se exige `--permitir-produccion` además de `DB_SYNC` explícito.
+ */
+function verificarEntornoSeed(allowReset: boolean): void {
+  const produccion = (process.env.NODE_ENV ?? '').trim() === 'production';
+  const confirmado = process.argv.includes('--permitir-produccion');
+  if (produccion && !confirmado) {
+    throw new Error(
+      'El seed está bloqueado en NODE_ENV=production. ' +
+        'Si realmente querés sembrar esta base, pasá --permitir-produccion.',
+    );
+  }
+  if (produccion && allowReset && !confirmado) {
+    throw new Error(
+      'El TRUNCATE (--reset) está bloqueado en producción. Confirmá explícitamente con --permitir-produccion.',
+    );
+  }
+}
+
 async function seed(): Promise<void> {
   const reset = process.argv.includes('--reset');
+  verificarEntornoSeed(reset);
   await dataSource.initialize();
 
   try {
@@ -968,11 +992,16 @@ async function seed(): Promise<void> {
     await seedInventory(products, locations);
 
     console.log('[seed] SEED COMPLETADO');
-    console.log('       admin: admin@importadoras.com / admin123');
-    console.log(
-      '       inventario: inventario@importadoras.com / inventario123',
-    );
-    console.log('       tienda: tienda1@importadoras.com / venta123');
+    // Las contraseñas solo se muestran fuera de producción y nunca se registran
+    // en logs de un entorno compartido (AUD3-SEG-031).
+    if ((process.env.NODE_ENV ?? '').trim() !== 'production') {
+      console.log(
+        '       (credenciales de desarrollo; rotar antes de desplegar)',
+      );
+      console.log('       admin@importadoras.com');
+      console.log('       inventario@importadoras.com');
+      console.log('       tienda1@importadoras.com');
+    }
   } finally {
     await dataSource.destroy();
   }

@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -18,12 +20,16 @@ import { ReportesModule } from './reportes/reportes.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { FaceModule } from './face/face.module';
 import { PartRecognitionModule } from './part-recognition/part-recognition.module';
+import { TerminalModule } from './terminal/terminal.module';
+import { rechazarCertificadoInvalido, sincronizarEsquema } from './common/env';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    // Límite global por IP para mitigar fuerza bruta y abuso (AUD3-SEG-008).
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
@@ -43,11 +49,14 @@ import { PartRecognitionModule } from './part-recognition/part-recognition.modul
           username: config.get<string>('DB_USER', 'postgres'),
           password: config.get<string>('DB_PASSWORD', 'postgres'),
           database: config.get<string>('DB_NAME', 'postgres'),
-          ssl: dbSsl === 'true' ? { rejectUnauthorized: false } : false,
+          ssl:
+            dbSsl === 'true'
+              ? { rejectUnauthorized: rechazarCertificadoInvalido() }
+              : false,
           autoLoadEntities: true,
-          // Activar synchronize solo en desarrollo. En producción usar DB_SYNC=false
-          // y aplicar migraciones de forma controlada.
-          synchronize: config.get('DB_SYNC', 'true') === 'true',
+          // Por defecto NO sincroniza (AUD3-SEG-020): en producción se usan
+          // migraciones; en desarrollo local se habilita con DB_SYNC=true.
+          synchronize: sincronizarEsquema(),
         };
       },
     }),
@@ -66,8 +75,9 @@ import { PartRecognitionModule } from './part-recognition/part-recognition.modul
     AttendanceModule,
     FaceModule,
     PartRecognitionModule,
+    TerminalModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

@@ -9,6 +9,7 @@ import { Devolucion } from '../entities/devolucion.entity';
 import { Product } from '../entities/product.entity';
 import { Sale } from '../entities/sale.entity';
 import { SaleItem } from '../entities/sale-item.entity';
+import { Payment } from '../entities/payment.entity';
 import { ProductsService } from '../products/products.service';
 import { LocationsService } from '../locations/locations.service';
 import { AuthUser } from '../auth/current-user.decorator';
@@ -33,18 +34,21 @@ export class DevolucionesService {
     return this.dataSource.getRepository(SaleItem);
   }
 
-  async findAll() {
-    return this.repo()
+  async findAll(user?: AuthUser) {
+    const qb = this.repo()
       .createQueryBuilder('d')
       .leftJoinAndSelect('d.product', 'product')
       .leftJoinAndSelect('d.location', 'location')
       .leftJoinAndSelect('d.usuario', 'usuario')
       .leftJoinAndSelect('d.venta', 'venta')
-      .orderBy('d.id', 'DESC')
-      .getMany();
+      .orderBy('d.id', 'DESC');
+    if (user?.rol === 'tienda' && user.tiendaId) {
+      qb.where('d.locationId = :tiendaId', { tiendaId: user.tiendaId });
+    }
+    return qb.getMany();
   }
 
-  async findSales(search?: string) {
+  async findSales(search?: string, user?: AuthUser) {
     const qb = this.saleRepo()
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.cliente', 'cliente')
@@ -58,6 +62,9 @@ export class DevolucionesService {
         '(s.codigo LIKE :s OR cliente.nombre LIKE :s OR cliente.ciNit LIKE :s)',
         { s },
       );
+    }
+    if (user?.rol === 'tienda' && user.tiendaId) {
+      qb.andWhere('s.locationId = :tiendaId', { tiendaId: user.tiendaId });
     }
 
     const sales = await qb.getMany();
@@ -123,17 +130,32 @@ export class DevolucionesService {
       );
     }
 
-    // Validar contra la venta si se proporciona
-    let saleItem: SaleItem | null = null;
-    if (input.ventaId) {
-      const sale = await this.saleRepo().findOne({
-        where: { id: input.ventaId },
-        relations: { items: true },
-      });
-      if (!sale) throw new NotFoundException('Venta no encontrada');
+    const excepcionAdmin = user.rol === 'admin' && !!input.motivo?.trim();
+    // AUD3-SEG-013: reembolso sin venta/ítem solo como excepción auditada.
+    if ((!input.ventaId || !input.saleItemId) && !excepcionAdmin) {
+      throw new BadRequestException(
+        'Una devolución con reembolso debe indicar ventaId y saleItemId. Solo un admin puede usar la excepción con motivo.',
+      );
+    }
 
-      if (input.saleItemId) {
-        saleItem = await this.saleItemRepo().findOne({
+    return this.dataSource.transaction(async (manager) => {
+      const devRepo = manager.getRepository(Devolucion);
+
+      let saleItem: SaleItem | null = null;
+      if (input.ventaId && input.saleItemId) {
+        const saleRepo = manager.getRepository(Sale);
+        const sale = await saleRepo.findOne({
+          where: { id: input.ventaId },
+          relations: { items: true, pagos: true },
+        });
+        if (!sale) throw new NotFoundException('Venta no encontrada');
+        if (sale.locationId !== locationId) {
+          throw new BadRequestException(
+            'La ubicación de la devolución no coincide con la venta',
+          );
+        }
+
+        saleItem = await manager.getRepository(SaleItem).findOne({
           where: { id: input.saleItemId, saleId: input.ventaId },
         });
         if (!saleItem) {
@@ -144,34 +166,83 @@ export class DevolucionesService {
             'El producto no coincide con el ítem de la venta',
           );
         }
-        if (input.cantidad > saleItem.cantidad) {
+
+        const previas = await devRepo
+          .createQueryBuilder('d')
+          .select('COALESCE(SUM(d.cantidad), 0)', 'cantidad')
+          .where('d.saleItemId = :saleItemId', {
+            saleItemId: input.saleItemId,
+          })
+          .getRawOne<{ cantidad: string }>();
+        const yaDevuelto = Number(previas?.cantidad ?? 0);
+        if (yaDevuelto + input.cantidad > saleItem.cantidad) {
           throw new BadRequestException(
-            `La cantidad devuelta (${input.cantidad}) no puede exceder la cantidad vendida (${saleItem.cantidad})`,
+            `La devolución acumulada (${yaDevuelto + input.cantidad}) excede lo vendido (${saleItem.cantidad}).`,
+          );
+        }
+
+        const maximo = this.redondear2(
+          Number(saleItem.precio) * input.cantidad,
+        );
+        if (input.monto > maximo + 0.01) {
+          throw new BadRequestException(
+            `El monto a devolver (Bs ${input.monto}) excede el máximo del ítem (Bs ${maximo}).`,
+          );
+        }
+
+        const metodos = new Set(
+          (sale.pagos ?? []).map((p: Payment) => p.metodo),
+        );
+        if (metodos.size > 0 && !metodos.has(input.metodo) && !excepcionAdmin) {
+          throw new BadRequestException(
+            `El método de devolución "${input.metodo}" no coincide con los pagos de la venta.`,
           );
         }
       }
-    }
 
-    const dev = this.repo().create({
-      productId: input.productId,
-      motivo: input.motivo,
-      cantidad: input.cantidad,
-      monto: input.monto,
-      metodo: input.metodo,
-      locationId,
-      usuarioId: user.id,
-      ventaId: input.ventaId ?? null,
-      saleItemId: input.saleItemId ?? null,
+      const dev = devRepo.create({
+        productId: input.productId,
+        motivo: input.motivo,
+        cantidad: input.cantidad,
+        monto: input.monto,
+        metodo: input.metodo,
+        locationId,
+        usuarioId: user.id,
+        ventaId: input.ventaId ?? null,
+        saleItemId: input.saleItemId ?? null,
+      });
+      const saved = await devRepo.save(dev);
+
+      await this.productsService.adjustStock(
+        input.productId,
+        locationId,
+        input.cantidad,
+        manager,
+      );
+
+      if (!input.ventaId || !input.saleItemId) {
+        await this.productsService.registrarAuditoria(
+          {
+            actorId: user.id,
+            accion: 'devolucion-sin-venta',
+            entidad: 'devolucion',
+            entidadId: saved.id,
+            despues: {
+              productId: input.productId,
+              cantidad: input.cantidad,
+              monto: input.monto,
+            },
+            motivo: input.motivo,
+          },
+          manager,
+        );
+      }
+
+      return saved;
     });
-    const saved = await this.repo().save(dev);
+  }
 
-    // Agregar stock de vuelta (positivo)
-    await this.productsService.adjustStock(
-      input.productId,
-      locationId,
-      input.cantidad,
-    );
-
-    return saved;
+  private redondear2(n: number): number {
+    return Math.round(n * 100) / 100;
   }
 }

@@ -23,15 +23,21 @@ export class MovimientosService {
     return this.dataSource.getRepository(Movimiento);
   }
 
-  async findAll() {
-    return this.repo()
+  async findAll(user?: AuthUser) {
+    const qb = this.repo()
       .createQueryBuilder('m')
       .leftJoinAndSelect('m.product', 'product')
       .leftJoinAndSelect('m.origen', 'origen')
       .leftJoinAndSelect('m.destino', 'destino')
       .leftJoinAndSelect('m.usuario', 'usuario')
-      .orderBy('m.id', 'DESC')
-      .getMany();
+      .orderBy('m.id', 'DESC');
+    // AUD3-SEG-011: la tienda solo ve movimientos donde participa su sede.
+    if (user?.rol === 'tienda' && user.tiendaId) {
+      qb.where('(m.origenId = :tiendaId OR m.destinoId = :tiendaId)', {
+        tiendaId: user.tiendaId,
+      });
+    }
+    return qb.getMany();
   }
 
   async create(
@@ -62,35 +68,41 @@ export class MovimientosService {
     if (!origen || !destino)
       throw new BadRequestException('Origen o destino inválidos');
 
-    const stock = await this.productsService.stockAt(
-      input.productId,
-      input.origenId,
-    );
-    if (stock < input.cantidad) {
-      throw new BadRequestException(
-        `Stock insuficiente en ${origen.nombre} (disponible: ${stock})`,
+    return this.dataSource.transaction(async (manager) => {
+      const stock = await this.productsService.stockAt(
+        input.productId,
+        input.origenId,
+        manager,
       );
-    }
+      if (stock < input.cantidad) {
+        throw new BadRequestException(
+          `Stock insuficiente en ${origen.nombre} (disponible: ${stock})`,
+        );
+      }
 
-    await this.productsService.adjustStock(
-      input.productId,
-      input.origenId,
-      -input.cantidad,
-    );
-    await this.productsService.adjustStock(
-      input.productId,
-      input.destinoId,
-      input.cantidad,
-    );
+      await this.productsService.adjustStock(
+        input.productId,
+        input.origenId,
+        -input.cantidad,
+        manager,
+      );
+      await this.productsService.adjustStock(
+        input.productId,
+        input.destinoId,
+        input.cantidad,
+        manager,
+      );
 
-    const mov = this.repo().create({
-      productId: input.productId,
-      cantidad: input.cantidad,
-      origenId: input.origenId,
-      destinoId: input.destinoId,
-      usuarioId: user.id,
-      observacion: input.observacion ?? null,
+      const movRepo = manager.getRepository(Movimiento);
+      const mov = movRepo.create({
+        productId: input.productId,
+        cantidad: input.cantidad,
+        origenId: input.origenId,
+        destinoId: input.destinoId,
+        usuarioId: user.id,
+        observacion: input.observacion ?? null,
+      });
+      return movRepo.save(mov);
     });
-    return this.repo().save(mov);
   }
 }

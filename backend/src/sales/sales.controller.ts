@@ -20,7 +20,10 @@ import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/current-user.decorator';
 import { SalesService } from './sales.service';
-import type { SaleInput } from './sales.service';
+import { multerExcel } from '../common/image-upload';
+import { CreateSaleDto } from './dto/create-sale.dto';
+
+const multerHoja = multerExcel();
 
 @Controller('sales')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -50,20 +53,27 @@ export class SalesController {
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.salesService.findOne(id);
+  findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.salesService.findOne(id, user);
   }
 
   @Get(':id/nota')
-  async notaVenta(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
-    const html = await this.salesService.notaVenta(id);
+  async notaVenta(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthUser,
+    @Res() res: Response,
+  ) {
+    const html = await this.salesService.notaVenta(id, user);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(html);
   }
 
   @Post()
   @Roles('admin', 'tienda', 'inventario')
-  create(@Body() body: SaleInput, @CurrentUser() user: AuthUser) {
+  create(@Body() body: CreateSaleDto, @CurrentUser() user: AuthUser) {
     return this.salesService.create(body, user);
   }
 
@@ -71,7 +81,7 @@ export class SalesController {
   @Roles('admin', 'tienda', 'inventario')
   update(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: SaleInput,
+    @Body() body: CreateSaleDto,
     @CurrentUser() user: AuthUser,
   ) {
     return this.salesService.update(id, body, user);
@@ -79,7 +89,7 @@ export class SalesController {
 
   @Post('import-mayor/preview')
   @Roles('admin', 'tienda', 'inventario')
-  @UseInterceptors(FileInterceptor('archivo'))
+  @UseInterceptors(FileInterceptor('archivo', multerHoja))
   async previewExcel(
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: AuthUser,
@@ -89,7 +99,7 @@ export class SalesController {
 
   @Post('import-mayor')
   @Roles('admin', 'tienda', 'inventario')
-  @UseInterceptors(FileInterceptor('archivo'))
+  @UseInterceptors(FileInterceptor('archivo', multerHoja))
   async importExcel(
     @UploadedFile() file: Express.Multer.File,
     @Body('cliente') clienteStr?: string,

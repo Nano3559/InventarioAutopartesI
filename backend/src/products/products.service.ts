@@ -5,13 +5,19 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { createClient } from '@supabase/supabase-js';
 import * as path from 'path';
 import { Product } from '../entities/product.entity';
 import { Inventory } from '../entities/inventory.entity';
 import { Location } from '../entities/location.entity';
+import { Auditoria } from '../entities/auditoria.entity';
+import {
+  MARGEN_MINIMO_VENTA,
+  TOLERANCIA_PRECIO_CLIENTE,
+} from '../common/constants';
 import { computeHash, hammingDistance } from '../common/image-hash';
+import { verificarImagenReal } from '../common/image-upload';
 import { buildCodigoBarras, renderCodigoBarrasPng } from '../common/barcode';
 import { validarSemantica } from './product-guardrails';
 
@@ -27,6 +33,9 @@ export interface ProductFilters {
   codigo?: string;
   locationId?: number;
   activo?: string;
+  /** Paginación opcional (AUD3-SEG-022). Sin `limit` se mantiene el contrato antiguo. */
+  limit?: number;
+  offset?: number;
 }
 
 @Injectable()
@@ -88,6 +97,23 @@ export class ProductsService {
       qb.andWhere('p.activo = :act', { act: filters.activo === 'true' });
     } else {
       qb.andWhere('p.activo = :act', { act: true });
+    }
+
+    const limit = Number(filters.limit);
+    if (Number.isFinite(limit) && limit > 0) {
+      const take = Math.min(Math.trunc(limit), 100);
+      const offset = Math.max(0, Math.trunc(Number(filters.offset) || 0));
+      const [products, total] = await qb
+        .orderBy('p.id', 'DESC')
+        .skip(offset)
+        .take(take)
+        .getManyAndCount();
+      return {
+        items: await this.attachStock(products),
+        total,
+        limit: take,
+        offset,
+      };
     }
 
     const products = await qb.orderBy('p.id', 'DESC').getMany();
@@ -543,6 +569,8 @@ export class ProductsService {
     productId: number,
     locationId: number,
     delta: number,
+    manager?: EntityManager,
+    auditor?: { actorId: number; motivo?: string },
   ): Promise<Inventory> {
     if (!Number.isFinite(delta) || delta === 0) {
       throw new BadRequestException(
@@ -550,10 +578,23 @@ export class ProductsService {
       );
     }
 
-    const inv = await this.invRepo().findOne({
-      where: { productId, locationId },
-    });
+    const repo = manager ? manager.getRepository(Inventory) : this.invRepo();
+    let inv: Inventory | null;
+    if (manager) {
+      // Bloqueo de fila: dos ventas simultáneas no pueden vender el mismo stock.
+      inv = await repo
+        .createQueryBuilder('i')
+        .setLock('pessimistic_write')
+        .where('i.productId = :productId AND i.locationId = :locationId', {
+          productId,
+          locationId,
+        })
+        .getOne();
+    } else {
+      inv = await repo.findOne({ where: { productId, locationId } });
+    }
 
+    let guardado: Inventory;
     if (inv) {
       const newCantidad = inv.cantidad + delta;
       if (newCantidad < 0) {
@@ -562,28 +603,157 @@ export class ProductsService {
         );
       }
       inv.cantidad = newCantidad;
-      return this.invRepo().save(inv);
-    }
-
-    if (delta < 0) {
+      guardado = await repo.save(inv);
+    } else if (delta < 0) {
       throw new BadRequestException(
         'No existe registro de inventario para este producto en esta ubicación',
       );
+    } else {
+      const created = repo.create({
+        productId,
+        locationId,
+        cantidad: delta,
+      });
+      guardado = await repo.save(created);
     }
 
-    const created = this.invRepo().create({
-      productId,
-      locationId,
-      cantidad: delta,
-    });
-    return this.invRepo().save(created);
+    if (auditor) {
+      await this.registrarAuditoria(
+        {
+          actorId: auditor.actorId,
+          accion: 'ajuste-stock',
+          entidad: 'inventory',
+          entidadId: guardado.id,
+          antes: {
+            productId,
+            locationId,
+            cantidad: guardado.cantidad - delta,
+          },
+          despues: { productId, locationId, cantidad: guardado.cantidad },
+          motivo: auditor.motivo ?? null,
+        },
+        manager,
+      );
+    }
+    return guardado;
   }
 
-  async stockAt(productId: number, locationId: number): Promise<number> {
-    const inv = await this.invRepo().findOne({
-      where: { productId, locationId },
-    });
+  async stockAt(
+    productId: number,
+    locationId: number,
+    manager?: EntityManager,
+  ): Promise<number> {
+    const repo = manager ? manager.getRepository(Inventory) : this.invRepo();
+    const inv = await repo.findOne({ where: { productId, locationId } });
     return inv ? inv.cantidad : 0;
+  }
+
+  /**
+   * Precio de catálogo según el tipo de venta; el cliente ya no decide el
+   * precio final (B-AUD-07).
+   */
+  precioCatalogo(product: Product, tipo: 'menor' | 'mayor'): number {
+    const candidatos =
+      tipo === 'mayor'
+        ? [product.precioMayor, product.precio2, product.precio1]
+        : [product.precio1, product.precio2, product.precioMayor];
+    for (const valor of candidatos) {
+      if (valor !== null && valor !== undefined && Number(valor) > 0) {
+        return this.redondear2(Number(valor));
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * Valida el precio que llega del cliente contra el catálogo y el costo.
+   * Devuelve el precio seguro a persistir.
+   */
+  validarPrecioVenta(
+    product: Product,
+    tipo: 'menor' | 'mayor',
+    precioSolicitado: number,
+    rol: string,
+    motivo?: string,
+  ): number {
+    const precio = Number(precioSolicitado);
+    if (!Number.isFinite(precio) || precio <= 0) {
+      throw new BadRequestException(
+        `Precio inválido para el producto ${product.id}`,
+      );
+    }
+    const catalogo = this.precioCatalogo(product, tipo);
+    const costo = Number(product.costo) || 0;
+    const minimo = this.redondear2(costo * MARGEN_MINIMO_VENTA);
+    if (costo > 0 && precio < minimo) {
+      throw new BadRequestException(
+        `El precio ${precio} del producto ${product.id} está por debajo del costo + margen mínimo (${minimo}).`,
+      );
+    }
+    if (rol !== 'admin' && catalogo > 0) {
+      const delta = Math.abs(precio - catalogo) / catalogo;
+      if (delta > TOLERANCIA_PRECIO_CLIENTE) {
+        throw new BadRequestException(
+          `El precio ${precio} se aparta más de ${TOLERANCIA_PRECIO_CLIENTE * 100}% del catálogo (${catalogo}).`,
+        );
+      }
+    }
+    if (rol === 'admin' && motivo !== undefined && !motivo.trim()) {
+      throw new BadRequestException(
+        'Un precio fuera de catálogo requiere motivo de auditoría.',
+      );
+    }
+    return this.redondear2(precio);
+  }
+
+  async ajustarStockManual(
+    productId: number,
+    locationId: number,
+    delta: number,
+    actorId: number,
+    motivo?: string,
+  ) {
+    return this.dataSource.transaction(async (manager) => {
+      const producto = await manager
+        .getRepository(Product)
+        .findOne({ where: { id: productId } });
+      if (!producto) throw new NotFoundException('Producto no encontrado');
+      return this.adjustStock(productId, locationId, delta, manager, {
+        actorId,
+        motivo,
+      });
+    });
+  }
+
+  async registrarAuditoria(
+    data: {
+      actorId: number;
+      accion: string;
+      entidad: string;
+      entidadId?: number | null;
+      antes?: Record<string, unknown> | null;
+      despues?: Record<string, unknown> | null;
+      motivo?: string | null;
+    },
+    manager?: EntityManager,
+  ) {
+    const repo = manager
+      ? manager.getRepository(Auditoria)
+      : this.dataSource.getRepository(Auditoria);
+    const registro = repo.create({
+      actorId: data.actorId,
+      accion: data.accion,
+      entidad: data.entidad,
+      entidadId: data.entidadId ?? null,
+      antes: data.antes ?? null,
+      despues: data.despues ?? null,
+      motivo: data.motivo ?? null,
+    });
+    return repo.save(registro);
+  }
+
+  private redondear2(n: number): number {
+    return Math.round(n * 100) / 100;
   }
 
   async stockByLocationForProduct(
@@ -601,6 +771,11 @@ export class ProductsService {
     const product = await this.repo().findOne({ where: { id } });
     if (!product) throw new NotFoundException('Producto no encontrado');
     if (!file) throw new BadRequestException('No se recibió ninguna imagen');
+    try {
+      await verificarImagenReal(file);
+    } catch {
+      throw new BadRequestException('El archivo no es una imagen válida');
+    }
 
     const ext = path.extname(file.originalname) || '.png';
     const filename = `product-${id}-${Date.now()}${ext}`;
@@ -643,6 +818,11 @@ export class ProductsService {
 
   async searchByImage(file: Express.Multer.File, limit = 5) {
     if (!file) throw new BadRequestException('No se recibió ninguna imagen');
+    try {
+      await verificarImagenReal(file);
+    } catch {
+      throw new BadRequestException('El archivo no es una imagen válida');
+    }
     let hash: string;
     try {
       hash = await computeHash(file.buffer);

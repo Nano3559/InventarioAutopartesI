@@ -66,6 +66,8 @@ export class UsersController {
     @Body('cropX') cropX: string | undefined,
     @Body('cropY') cropY: string | undefined,
     @Body('cropTamano') cropTamano: string | undefined,
+    @Body('aceptaConsentimiento') aceptaConsentimiento: string | undefined,
+    @Body('consentimientoVersion') consentimientoVersion: string | undefined,
     @UploadedFiles() files: Express.Multer.File[],
   ) {
     return this.usersService.registrarRostro(
@@ -74,6 +76,8 @@ export class UsersController {
       apellido,
       parsearRecorteCara(cropX, cropY, cropTamano),
       files,
+      aceptaConsentimiento,
+      consentimientoVersion,
     );
   }
 

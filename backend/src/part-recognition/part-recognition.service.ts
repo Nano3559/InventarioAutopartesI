@@ -34,6 +34,14 @@ export class PartRecognitionService {
   readonly maxBytes: number;
   private readonly maxPixels: number;
   private active = 0;
+  // Cuota por usuario en memoria (B-AUD-10). Si se escala a varias instancias
+  // debe moverse a Redis, pero ya evita que una cuenta consuma el servicio.
+  private readonly cuotas = new Map<
+    number,
+    { minuto: number; porMinuto: number; dia: number; porDia: number }
+  >();
+  private readonly limitePorMinuto = 30;
+  private readonly limitePorDia = 300;
 
   constructor(config: ConfigService) {
     const url = new URL(
@@ -86,9 +94,43 @@ export class PartRecognitionService {
     return value;
   }
 
+  private verificarCuota(userId: number): void {
+    const ahora = Date.now();
+    const minuto = Math.floor(ahora / 60_000);
+    const dia = Math.floor(ahora / 86_400_000);
+    const actual = this.cuotas.get(userId);
+    const cuota =
+      actual && actual.minuto === minuto && actual.dia === dia
+        ? actual
+        : {
+            minuto,
+            porMinuto:
+              actual && actual.minuto === minuto ? actual.porMinuto : 0,
+            dia,
+            porDia: actual && actual.dia === dia ? actual.porDia : 0,
+          };
+    if (cuota.porMinuto >= this.limitePorMinuto) {
+      throw new HttpException(
+        'Demasiadas solicitudes de reconocimiento. Espera un minuto.',
+        429,
+      );
+    }
+    if (cuota.porDia >= this.limitePorDia) {
+      throw new HttpException(
+        'Se alcanzó el límite diario de reconocimiento.',
+        429,
+      );
+    }
+    cuota.porMinuto += 1;
+    cuota.porDia += 1;
+    this.cuotas.set(userId, cuota);
+  }
+
   async predict(
     file: Express.Multer.File | undefined,
+    userId?: number,
   ): Promise<PartRecognitionResultDto> {
+    if (userId) this.verificarCuota(userId);
     if (!file?.buffer?.length)
       throw new BadRequestException('Selecciona una imagen en el campo file');
     if (file.buffer.length > this.maxBytes)

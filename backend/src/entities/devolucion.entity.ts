@@ -9,6 +9,7 @@ import { Product } from './product.entity';
 import { Location } from './location.entity';
 import { User } from './user.entity';
 import { Sale } from './sale.entity';
+import { numericTransformer } from '../common/numeric-transformer';
 
 @Entity('devoluciones')
 export class Devolucion {
@@ -41,7 +42,12 @@ export class Devolucion {
   @Column()
   cantidad: number;
 
-  @Column({ type: 'float' })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    transformer: numericTransformer,
+  })
   monto: number;
 
   @Column()

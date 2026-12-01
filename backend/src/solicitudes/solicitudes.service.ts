@@ -84,66 +84,79 @@ export class SolicitudesService {
     if (!ESTADOS_SOLICITUD.includes(input.estado as any)) {
       throw new BadRequestException('Estado inválido');
     }
-    const sol = await this.repo()
-      .createQueryBuilder('s')
-      .leftJoinAndSelect('s.tienda', 'tienda')
-      .leftJoinAndSelect('s.origen', 'origen')
-      .where('s.id = :id', { id })
-      .getOne();
-    if (!sol) throw new NotFoundException('Solicitud no encontrada');
 
-    const allowedTransitions: Record<string, string[]> = {
-      Pendiente: ['En preparación', 'Cancelado'],
-      'En preparación': ['Enviado', 'Cancelado'],
-      Enviado: ['Recibido'],
-      Recibido: [],
-      Cancelado: [],
-    };
-    if (!allowedTransitions[sol.estado]?.includes(input.estado)) {
-      throw new BadRequestException(
-        `No se puede cambiar de ${sol.estado} a ${input.estado}`,
-      );
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Solicitud);
+      const sol = await repo
+        .createQueryBuilder('s')
+        .setLock('pessimistic_write')
+        .leftJoinAndSelect('s.tienda', 'tienda')
+        .leftJoinAndSelect('s.origen', 'origen')
+        .where('s.id = :id', { id })
+        .getOne();
+      if (!sol) throw new NotFoundException('Solicitud no encontrada');
 
-    if (input.estado === 'Enviado' && sol.estado === 'En preparación') {
-      const origenId = input.origenId ?? sol.origenId;
-      if (!origenId)
-        throw new BadRequestException('Debe seleccionar el almacén de origen');
-      const origen = await this.locationsService.findOne(origenId);
-      if (!origen || origen.tipo !== 'almacen')
-        throw new BadRequestException('El origen debe ser un almacén');
-
-      const stock = await this.productsService.stockAt(sol.productId, origenId);
-      if (stock < sol.cantidad) {
+      const allowedTransitions: Record<string, string[]> = {
+        Pendiente: ['En preparación', 'Cancelado'],
+        'En preparación': ['Enviado', 'Cancelado'],
+        Enviado: ['Recibido'],
+        Recibido: [],
+        Cancelado: [],
+      };
+      if (!allowedTransitions[sol.estado]?.includes(input.estado)) {
         throw new BadRequestException(
-          `Stock insuficiente en ${origen.nombre} (disponible: ${stock})`,
+          `No se puede cambiar de ${sol.estado} a ${input.estado}`,
         );
       }
-      await this.productsService.adjustStock(
-        sol.productId,
-        origenId,
-        -sol.cantidad,
-      );
-      await this.productsService.adjustStock(
-        sol.productId,
-        sol.tiendaId,
-        sol.cantidad,
-      );
-      const movRepo = this.dataSource.getRepository(Movimiento);
-      const mov = movRepo.create({
-        productId: sol.productId,
-        cantidad: sol.cantidad,
-        origenId,
-        destinoId: sol.tiendaId,
-        usuarioId: user.id,
-        observacion: `Despacho de solicitud #${sol.id}`,
-      });
-      await movRepo.save(mov);
-      sol.origen = origen;
-      sol.origenId = origenId;
-    }
 
-    sol.estado = input.estado;
-    return this.repo().save(sol);
+      if (input.estado === 'Enviado' && sol.estado === 'En preparación') {
+        const origenId = input.origenId ?? sol.origenId;
+        if (!origenId)
+          throw new BadRequestException(
+            'Debe seleccionar el almacén de origen',
+          );
+        const origen = await this.locationsService.findOne(origenId);
+        if (!origen || origen.tipo !== 'almacen')
+          throw new BadRequestException('El origen debe ser un almacén');
+
+        const stock = await this.productsService.stockAt(
+          sol.productId,
+          origenId,
+          manager,
+        );
+        if (stock < sol.cantidad) {
+          throw new BadRequestException(
+            `Stock insuficiente en ${origen.nombre} (disponible: ${stock})`,
+          );
+        }
+        await this.productsService.adjustStock(
+          sol.productId,
+          origenId,
+          -sol.cantidad,
+          manager,
+        );
+        await this.productsService.adjustStock(
+          sol.productId,
+          sol.tiendaId,
+          sol.cantidad,
+          manager,
+        );
+        const movRepo = manager.getRepository(Movimiento);
+        const mov = movRepo.create({
+          productId: sol.productId,
+          cantidad: sol.cantidad,
+          origenId,
+          destinoId: sol.tiendaId,
+          usuarioId: user.id,
+          observacion: `Despacho de solicitud #${sol.id}`,
+        });
+        await movRepo.save(mov);
+        sol.origen = origen;
+        sol.origenId = origenId;
+      }
+
+      sol.estado = input.estado;
+      return repo.save(sol);
+    });
   }
 }

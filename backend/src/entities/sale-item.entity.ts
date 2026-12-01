@@ -7,6 +7,7 @@ import {
 } from 'typeorm';
 import { Sale } from './sale.entity';
 import { Product } from './product.entity';
+import { numericTransformer } from '../common/numeric-transformer';
 
 @Entity('sale_items')
 export class SaleItem {
@@ -30,9 +31,19 @@ export class SaleItem {
   @Column()
   cantidad: number;
 
-  @Column({ type: 'float' })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    transformer: numericTransformer,
+  })
   precio: number;
 
-  @Column({ type: 'float' })
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    transformer: numericTransformer,
+  })
   subtotal: number;
 }

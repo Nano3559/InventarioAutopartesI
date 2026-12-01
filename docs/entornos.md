@@ -38,8 +38,9 @@ siguientes de esta página.
 | `DB_USER` | `postgres` | Usuario de BD |
 | `DB_PASSWORD` | `postgres` | Contraseña de BD |
 | `PORT` | `3000` | Puerto de la API NestJS |
-| `JWT_SECRET` | (obligatorio cambiar) | Clave para firmar tokens JWT |
-| `DB_SYNC` | `true` | `true` en dev sincroniza el esquema automáticamente; `false` en prod |
+| `JWT_SECRET` | (obligatorio) | Clave para firmar tokens JWT. En producción debe existir, tener ≥32 caracteres y no ser el valor de ejemplo; si no, el arranque falla |
+| `CORS_ORIGINS` | `http://localhost:5173` | Lista separada por comas de orígenes permitidos. **Obligatoria en producción**; sin ella no se habilita CORS |
+| `DB_SYNC` | `false` | `true` **solo en dev** sincroniza el esquema automáticamente; `false` en prod (aplicar `backend/sql/*.sql`) |
 | `DB_SSL` | `false` | `true` solo si el host exige TLS (Supabase/Render). Un PostgreSQL local sin SSL falla si se fuerza |
 
 Config TypeORM: `autoLoadEntities: true`, `synchronize: segun DB_SYNC`. El SSL es
@@ -62,6 +63,7 @@ porque Supabase exige TLS pero un PostgreSQL local rechaza el handshake.
 | `SUPABASE_KEY` | — | `service_role` key. **Obligatoria** para subir imágenes |
 | `SUPABASE_BUCKET` | `products` | Bucket **público** de imágenes de producto |
 | `FACE_BUCKET` | `faces` | Bucket **privado** de fotos de rostro (Hito 3). Solo se accede con URL firmada |
+| `FACTURAS_BUCKET` | `facturas` | Bucket **privado** de facturas/adjuntos de costos. `GET /costos/:id/archivo` emite URL firmada de 10 min |
 
 > Sin `SUPABASE_URL` / `SUPABASE_KEY` el backend arranca (el cliente se crea lazy) pero
 > `POST /products/:id/image` y `POST /users/face/register` responden **400**. El bucket
@@ -79,18 +81,20 @@ porque Supabase exige TLS pero un PostgreSQL local rechaza el handshake.
 | Variable | Default | Descripción |
 | :--- | :--- | :--- |
 | `ARCFACE_MODEL` | `models/arcfaceresnet100-11-int8.onnx` | Ruta al modelo ONNX (63 MB, Apache-2.0, **no** se versiona) |
+| `SCRFD_MODEL` | `models/scrfd_2.5g_bnkps.onnx` | Detector de rostros con 5 landmarks (~3.3 MB, Apache-2.0), necesario para alinear antes de ArcFace |
+| `SCRFD_MODEL_SHA256` | (hash fijado en el script) | Override opcional del SHA-256 del detector. Si se define, debe coincidir; el artefacto conocido se verifica siempre |
 | `UMBRAL_CONFIANZA_FACIAL` | `0.8` | Umbral de similitud coseno del reconocimiento. Debe ser finito y `0 < v ≤ 1`; cualquier otro valor cae al default `0.8`. Por debajo, `POST /attendance/check` responde `reconocido: false` sin candidatos ("usuario desconocido, debe registrarse"). Es el knob de calibración de R5: bajar si un registrado sale "desconocido"; subir si un desconocido pasa |
 
 > El umbral por defecto vive en `backend/src/common/constants.ts`; la env lo sobreescribe al
 > arrancar. Se lee en `GET /face/status` y en cada respuesta de `POST /attendance/check`.
 
-El modelo no se versiona (63 MB) y **en Render tampoco viene en el repo**, así que
-`npm run start:prod` ejecuta antes `prestart:prod` →
-`scripts/ensure-arcface-model.mjs`, que lo baja de
-`https://huggingface.co/onnxmodelzoo/arcfaceresnet100-11-int8/resolve/main/arcfaceresnet100-11-int8.onnx`
-si no está en el servidor. El script es idempotente, baja a un `.descargando` y solo
-renombra cuando el tamaño es el esperado (63 MB ± 5 %, así un HTML de error no cuela) y,
-si falla la red, avisa y **no** tumba el arranque: el resto de la API funciona igual.
+Los modelos no se versionan (ArcFace 63 MB + SCRFD ~3.3 MB) y **en Render tampoco vienen en el repo**, así que
+`npm run start:prod` ejecuta antes `prestart:prod` → 
+`scripts/ensure-arcface-model.mjs`, que los baja de HuggingFace si no están en el servidor:
+ArcFace (`onnxmodelzoo/arcfaceresnet100-11-int8`) y SCRFD (`RuteNL/SCRFD-face-detection-ONNX`, `2.5g_bnkps`).
+El script es idempotente, baja a un `.descargando`, verifica **SHA-256** antes de renombrar y, si falla la red,
+avisa y **no** tumba el arranque: el resto de la API funciona igual. En producción un hash distinto **sí** aborta
+el arranque (no se sirve un modelo no verificado).
 
 En local basta con `node scripts/ensure-arcface-model.mjs` (o bajar el archivo a mano
 a `backend/spike/models/`). Si el archivo no está, el registro facial y el marcaje por

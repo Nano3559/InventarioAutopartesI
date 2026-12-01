@@ -89,3 +89,29 @@ export const DETECCION_CONFIANZA_FACIAL =
 export const FOTOS_MINIMO_REGISTRO = 1;
 export const FOTOS_MAXIMO_REGISTRO = 10;
 export const FOTOS_RECOMENDADAS_REGISTRO = 5;
+
+/**
+ * Versión vigente del consentimiento informado para biometría facial
+ * (Ley 26935). Se persiste junto con la fecha en `users.faceConsentVersion` y
+ * `users.faceConsentAt` para poder demostrar el consentimiento (B-AUD-04).
+ */
+export const CONSENTIMIENTO_VERSION = 'v1-2026-11';
+
+/**
+ * Precio server-side (B-AUD-07 / AUD3-SEG-031/032):
+ * - nunca por debajo del costo + margen mínimo (15%);
+ * - un usuario no admin solo puede apartarse del catálogo ±15%.
+ */
+export const MARGEN_MINIMO_VENTA = 1.15;
+export const TOLERANCIA_PRECIO_CLIENTE = 0.15;
+
+/**
+ * Calibración FAR/FRR (referencia B-AUD-04 / AUD3-SEG-050).
+ *
+ * El umbral `UMBRAL_CONFIANZA_FACIAL` (0.8 por defecto) debe justificarse con
+ * mediciones propias de Falsos Aceptados (FAR) y Falsos Rechazados (FRR) sobre
+ * rostros reales del personal, tanto en registro como en condiciones de luz del
+ * kiosco. Mientras no exista esa tabla, el valor es una exigencia del negocio y
+ * no una garantía criptográfica. Ver `backend/scripts/face-metrics.mjs`.
+ */
+export const FAR_FRR_REFERENCIA = 'pendiente-medicion-con-rostros-reales';
