@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AuthContext } from './AuthContextDefinition';
 import { api } from '../api/client';
 import type { User, LoginCredentials, AuthResponse, UserRole } from '../types/auth.types';
@@ -7,19 +7,20 @@ const TOKEN_KEY = 'auth_token';
 const USER_KEY = 'auth_user';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  // La web siempre arranca en el login: no se restaura la sesión guardada.
-  // El token sí se sigue persistiendo en login (lo lee api/client para el header
-  // Authorization), pero al cargar la app se limpia y el estado arranca vacío.
-  const [user, setUser] = useState<User | null>(null);
+  // Restaurar la sesión evita que ProtectedRoute redirija al login al recargar
+  // la página o al navegar después de que el navegador rehidrate la aplicación.
+  const [user, setUser] = useState<User | null>(() => {
+    try {
+      const savedUser = localStorage.getItem(USER_KEY);
+      return savedUser ? (JSON.parse(savedUser) as User) : null;
+    } catch {
+      localStorage.removeItem(USER_KEY);
+      return null;
+    }
+  });
 
-  const [token, setToken] = useState<string | null>(null);
-
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
   const [isLoading, setIsLoading] = useState<boolean>(false);
-
-  useEffect(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-  }, []);
 
   const logout = () => {
     setUser(null);

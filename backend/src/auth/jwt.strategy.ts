@@ -72,6 +72,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       .where('u.id = :id', { id: payload.sub })
       .getOne();
 
+
     if (!user || !user.activo) {
       throw new UnauthorizedException('Sesión inválida o usuario dado de baja');
     }
