@@ -86,12 +86,12 @@ Nuevo módulo web `/reconocimiento`: carga de fotografías, clasificación de au
 
 | Capa | Tecnologías | Notas |
 | :--- | :--- | :--- |
-| **Base de datos** | PostgreSQL 16 · TypeORM (15 entidades) | Alojadada en Supabase Cloud con SSL |
-| **Backend** | NestJS 11 · TypeScript 5.7 · Passport/JWT · `onnxruntime-node` · `@bwip-js/node` | Monolito modular en puerto 3000 |
-| **Frontend** | React 19 · Vite 8 · TypeScript · `react-router-dom` 7 · `lucide-react` · `@bwip-js/browser` | CSS plano modular, sin librerías pesadas |
-| **Móvil** | Expo 57 · React Native 0.86 · `expo-camera` · `@bwip-js/react-native` · `expo-secure-store` | Navegación nativa Stack + Drawer |
-| **Almacenamiento** | Supabase Storage · sharp · multer | Buckets `products` (público) y `faces` (privado) |
-| **Calidad** | oxlint (web) · ESLint + Prettier (backend) · Jest + Supertest (129 specs e2e) | 0 errores y 0 warnings en builds |
+| **Base de datos** | PostgreSQL 16 · TypeORM (18 entidades) | Alojada en Supabase Cloud con SSL |
+| **Backend** | NestJS 11 · TypeScript 5.7 · Passport/JWT · `onnxruntime-node` · `@bwip-js/node` | Monolito modular en puerto configurable (`PORT`) |
+| **Frontend** | React 19 · Vite 8 + TypeScript · `react-router-dom` 7 · `lucide-react` · `@bwip-js/browser` | CSS plano modular, CSP y cabeceras en Vercel |
+| **Móvil** | Expo 57 · React Native 0.86 · `expo-camera` · `expo-secure-store` | Navegación nativa Stack + Drawer (escaneo con `expo-camera`) |
+| **Almacenamiento** | Supabase Storage · sharp · multer | Buckets `products` (público), `faces` y `facturas` (privados) |
+| **Calidad** | oxlint (web) · ESLint + Prettier (backend) · Jest + Supertest | Tests unitarios, e2e y checks de inferencia |
 
 Detalle técnico completo y justificaciones: [docs/stack-tecnologico.md](docs/stack-tecnologico.md).
 
@@ -107,7 +107,7 @@ Detalle técnico completo y justificaciones: [docs/stack-tecnologico.md](docs/st
 │   │   ├── products/      catálogo + generación y consulta Code128
 │   │   ├── attendance/    historial, dashboard y marcaje de asistencia
 │   │   ├── face/          inferencia ArcFace ONNX + índice de memoria
-│   │   ├── entities/      15 entidades TypeORM (incluye Asistencia)
+│   │   ├── entities/      18 entidades TypeORM (incluye Asistencia, Auditoría y TerminalSession)
 │   │   └── seed.ts        siembra de datos reales (7 sucursales, productos)
 │   ├── schema.sql         esquema PostgreSQL de referencia
 │   └── test/              129 tests e2e automatizados
@@ -120,12 +120,14 @@ Detalle técnico completo y justificaciones: [docs/stack-tecnologico.md](docs/st
 │       │   ├── attendance/    Historial (/asistencia) y Dashboard (/asistencia/dashboard)
 │       │   └── ...            inventario, ventas, costos, precios, reportes
 │       └── styles/        CSS plano modular con modo oscuro
-├── mobile/             App Expo — admin, tienda e inventario
+├── mobile/             App Expo — admin, tienda, inventario y cliente
 │   └── src/
 │       ├── screens/       Scanner, FaceRegister, Attendance, Inventario, POS...
 │       ├── components/    FaceCamera, AdminPasswordGate, TiendaSelector...
 │       ├── context/       TiqueadorContext (kiosco para tablets)
 │       └── storage/       terminal.ts (persistencia de sucursal en SecureStore)
+├── ai-service/         Servicio Python (FastAPI + YOLO11n-cls) para reconocimiento de autopartes (50 clases en checkpoint activo)
+├── notebooks/          Entrenamiento local y exportación ONNX del modelo predictivo (Hito 4) + dataset_entrenamiento.csv
 ├── docs/               Documentación técnica indexada
 ├── Plan Hito 3.md      Plan día a día ejecutado del Hito 3
 ├── requerimientos.md   Requisitos del sistema del cliente
