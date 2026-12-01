@@ -237,6 +237,8 @@ export default function ProductDetailScreen() {
   const isOut = stockTotal === 0;
   const isLow = stockTotal > 0 && stockTotal <= stockMinimo;
   const stockByLoc = product.stockByLocation ?? {};
+  const canEditImageOrStock = user?.rol === 'admin' || user?.rol === 'inventario';
+  const canToggleActive = user?.rol === 'admin';
 
   const almacenes = locations.filter((l) => l.tipo === 'almacen');
   const tiendas = locations.filter((l) => l.tipo === 'tienda');
@@ -252,7 +254,7 @@ export default function ProductDetailScreen() {
       <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         {/* Imagen + Acciones */}
         <View style={s.imageSection}>
-          <Pressable onPress={showImageOptions} style={s.imageBox}>
+          <Pressable onPress={canEditImageOrStock ? showImageOptions : undefined} disabled={!canEditImageOrStock} style={s.imageBox}>
             {resolveImageUrl(product.imagen) ? (
               <Image source={{ uri: resolveImageUrl(product.imagen)! }} style={s.productImage} />
             ) : (
@@ -267,10 +269,12 @@ export default function ProductDetailScreen() {
               </View>
             )}
           </Pressable>
-          <Pressable style={s.changeImageBtn} onPress={showImageOptions}>
-            <Ionicons name="camera" size={18} color={colors.primary} />
-            <Text style={s.changeImageBtnText}>Cambiar imagen</Text>
-          </Pressable>
+          {canEditImageOrStock && (
+            <Pressable style={s.changeImageBtn} onPress={showImageOptions}>
+              <Ionicons name="camera" size={18} color={colors.primary} />
+              <Text style={s.changeImageBtnText}>Cambiar imagen</Text>
+            </Pressable>
+          )}
         </View>
 
         {/* Estado y Stock */}
@@ -328,33 +332,39 @@ export default function ProductDetailScreen() {
         </View>
 
         {/* Botones de acción */}
-        <View style={s.actionsSection}>
-          <Pressable
-            style={({ pressed }) => [s.actionBtn, s.actionBtnPrimary, pressed && { opacity: 0.85 }]}
-            onPress={() => setStockModalVisible(true)}
-          >
-            <Ionicons name="swap-vertical" size={22} color={colors.white} />
-            <Text style={s.actionBtnText}>Ajustar Stock</Text>
-          </Pressable>
+        {(canEditImageOrStock || canToggleActive) && (
+          <View style={s.actionsSection}>
+            {canEditImageOrStock && (
+              <Pressable
+                style={({ pressed }) => [s.actionBtn, s.actionBtnPrimary, pressed && { opacity: 0.85 }]}
+                onPress={() => setStockModalVisible(true)}
+              >
+                <Ionicons name="swap-vertical" size={22} color={colors.white} />
+                <Text style={s.actionBtnText}>Ajustar Stock</Text>
+              </Pressable>
+            )}
 
-          <Pressable
-            style={({ pressed }) => [
-              s.actionBtn,
-              product.activo ? s.actionBtnWarning : s.actionBtnSuccess,
-              pressed && { opacity: 0.85 },
-            ]}
-            onPress={handleToggleActive}
-          >
-            <Ionicons
-              name={product.activo ? 'pause-circle' : 'play-circle'}
-              size={22}
-              color={colors.white}
-            />
-            <Text style={s.actionBtnText}>
-              {product.activo ? 'Desactivar' : 'Activar'}
-            </Text>
-          </Pressable>
-        </View>
+            {canToggleActive && (
+              <Pressable
+                style={({ pressed }) => [
+                  s.actionBtn,
+                  product.activo ? s.actionBtnWarning : s.actionBtnSuccess,
+                  pressed && { opacity: 0.85 },
+                ]}
+                onPress={handleToggleActive}
+              >
+                <Ionicons
+                  name={product.activo ? 'pause-circle' : 'play-circle'}
+                  size={22}
+                  color={colors.white}
+                />
+                <Text style={s.actionBtnText}>
+                  {product.activo ? 'Desactivar' : 'Activar'}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
 
         <View style={{ height: 32 }} />
       </ScrollView>
