@@ -8,16 +8,22 @@ import {
   type ReactNode,
 } from 'react';
 import type { User, UserRole } from '../types';
-import { login as apiLogin, me as apiMe } from '../api/auth';
+import { login as apiLogin } from '../api/auth';
 import { setOnUnauthorized } from '../api/client';
 import { saveToken, getToken, deleteToken } from '../storage/token';
-import { getTiqueadorActivo } from '../storage/terminal';
+import {
+  clearTerminalSession,
+  getTiqueadorActivo,
+  setTiqueadorActivo,
+} from '../storage/terminal';
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   token: string | null;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithSession: (newToken: string, userData: User) => Promise<void>;
+  clearAdminSession: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -33,34 +39,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function restoreSession() {
       try {
-        // La app móvil arranca en el login: no se restaura la sesión guardada.
-        // La única excepción es el modo tiqueador (R9): la tablet del mostrador
-        // debe volver directo al marcaje al reiniciar, porque su token de admin
-        // es el que permite marcar y nadie va a hacer login de nuevo ahí.
+        // En modo tiqueador (R-AUD-03) no se conserva ni se restaura el JWT de
+        // administrador: la tablet opera con una sesión de terminal limitada en
+        // `storage/terminal.ts` y `RootNavigator` muestra directo el kiosco.
         const enTiqueador = await getTiqueadorActivo();
-        if (!enTiqueador) {
+        if (enTiqueador) {
           await deleteToken();
           return;
         }
-        const storedToken = await getToken();
-        if (storedToken && active) {
-          try {
-            // Timeout de 5s para no congelar la pantalla de inicio si el backend tarda en despertar
-            const userData = await Promise.race([
-              apiMe(storedToken),
-              new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error('Timeout de sesión')), 5000),
-              ),
-            ]);
-            if (active) {
-              setUser(userData);
-              setTokenState(storedToken);
-            }
-          } catch {
-            // Si el token expiró o falló la verificación rápida, limpiamos
-            await deleteToken();
-          }
-        }
+        await deleteToken();
       } catch {
         // En caso de fallo de lectura de SecureStore
       } finally {
@@ -81,8 +68,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTokenState(newToken);
   }, []);
 
+  const signInWithSession = useCallback(async (newToken: string, userData: User) => {
+    await saveToken(newToken);
+    setUser(userData);
+    setTokenState(newToken);
+  }, []);
+
+  const clearAdminSession = useCallback(async () => {
+    await deleteToken();
+    setUser(null);
+    setTokenState(null);
+  }, []);
+
   const signOut = useCallback(async () => {
     await deleteToken();
+    await clearTerminalSession();
+    await setTiqueadorActivo(false);
     setUser(null);
     setTokenState(null);
   }, []);
@@ -95,8 +96,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [signOut]);
 
   const value = useMemo(
-    () => ({ user, loading, token, signIn, signOut }),
-    [user, loading, token, signIn, signOut],
+    () => ({
+      user,
+      loading,
+      token,
+      signIn,
+      signInWithSession,
+      clearAdminSession,
+      signOut,
+    }),
+    [user, loading, token, signIn, signInWithSession, clearAdminSession, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

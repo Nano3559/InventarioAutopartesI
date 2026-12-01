@@ -37,8 +37,15 @@ export class MovimientosService {
         'usuario.email',
         'usuario.rol',
       ])
-      .orderBy('m.id', 'DESC')
-      .getMany();
+      .orderBy('m.id', 'DESC');
+
+    if (user?.rol === 'tienda' && user.tiendaId) {
+      qb.where('(m.origenId = :tid OR m.destinoId = :tid)', {
+        tid: user.tiendaId,
+      });
+    }
+
+    return qb.getMany();
   }
 
   async create(
