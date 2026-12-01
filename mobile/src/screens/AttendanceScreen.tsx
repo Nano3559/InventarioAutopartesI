@@ -2,12 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
@@ -29,10 +27,6 @@ import {
   revocarSesionTerminal,
 } from '../api/terminal';
 import {
-  listarUsuarios,
-  type UsuarioListado,
-} from '../api/users';
-import {
   ApiError,
   SIN_CONEXION,
   esperarServidorVivo,
@@ -51,13 +45,6 @@ import {
   type ConfigTerminal,
   type TerminalSessionData,
 } from '../storage/terminal';
-import {
-  getCarnetMap,
-  guardarCarnet,
-  buscarPorCarnet,
-  obtenerCarnetDeUsuario,
-  type CarnetMap,
-} from '../storage/carnets';
 import { useAuth } from '../context/AuthContext';
 import {
   colors,
@@ -148,15 +135,6 @@ export default function AttendanceScreen({
   const [resultado, setResultado] = useState<AttendanceCheck | null>(null);
   const [aviso, setAviso] = useState<Aviso>(null);
 
-  // ── Identificación por Carnet (C.I.) y Selección de Personal ──────────────
-  const [empleados, setEmpleados] = useState<UsuarioListado[]>([]);
-  const [empleadoSeleccionado, setEmpleadoSeleccionado] = useState<UsuarioListado | null>(null);
-  const [carnetTexto, setCarnetTexto] = useState('');
-  const [carnetMap, setCarnetMap] = useState<CarnetMap>({});
-  const [carnetVinculando, setCarnetVinculando] = useState<string | null>(null);
-  const [eligiendoEmpleado, setEligiendoEmpleado] = useState(false);
-  const [busquedaEmpleado, setBusquedaEmpleado] = useState('');
-
   // ── Tienda del terminal (tarea R9) y sesión limitada (R-AUD-03) ─────────────
   const [terminal, setTerminal] = useState<ConfigTerminal | null>(null);
   const [terminalSession, setTerminalSession] = useState<TerminalSessionData | null>(null);
@@ -166,20 +144,6 @@ export default function AttendanceScreen({
   const [eligiendoTienda, setEligiendoTienda] = useState(false);
   const [pidiendoSalida, setPidiendoSalida] = useState(false);
   const [pidiendoConfig, setPidiendoConfig] = useState(false);
-
-  // Cargar mapa de carnets guardados
-  useEffect(() => {
-    let vigente = true;
-    void (async () => {
-      const mapa = await getCarnetMap();
-      if (vigente) {
-        setCarnetMap(mapa);
-      }
-    })();
-    return () => {
-      vigente = false;
-    };
-  }, []);
 
   useEffect(() => {
     let vigente = true;
@@ -200,36 +164,6 @@ export default function AttendanceScreen({
       vigente = false;
     };
   }, []);
-
-  // Cargar lista de empleados activos y seleccionar al usuario por defecto
-  useEffect(() => {
-    if (modoTiqueador) return;
-    let vigente = true;
-    void (async () => {
-      try {
-        const token = await getToken();
-        if (!token) return;
-        const lista = await listarUsuarios(token);
-        if (vigente) {
-          const activos = lista.filter((u) => u.activo);
-          setEmpleados(activos);
-          const actual = activos.find((u) => u.id === user?.id);
-          if (actual) {
-            setEmpleadoSeleccionado(actual);
-            const miCarnet = obtenerCarnetDeUsuario(actual.id, carnetMap);
-            if (miCarnet && !carnetTexto) {
-              setCarnetTexto(miCarnet);
-            }
-          }
-        }
-      } catch {
-        // Silencioso si no hay red inmediata
-      }
-    })();
-    return () => {
-      vigente = false;
-    };
-  }, [user?.id, carnetMap]);
 
   const tiendaId = terminal?.tiendaId ?? user?.tiendaId ?? null;
   const nombreTienda = terminal?.tiendaNombre ?? user?.tienda?.nombre ?? null;
@@ -300,36 +234,11 @@ export default function AttendanceScreen({
     ],
   );
 
-  const manejarCambioCarnet = useCallback(
-    (texto: string) => {
-      setCarnetTexto(texto);
-      setFoto(null);
-      setResultado(null);
-      setAviso(null);
-      const limpio = texto.trim();
-      if (!limpio) {
-        setEmpleadoSeleccionado(null);
-        return;
-      }
-      const encontrado = buscarPorCarnet(limpio, empleados, carnetMap);
-      if (encontrado) {
-        setEmpleadoSeleccionado(encontrado);
-      } else {
-        setEmpleadoSeleccionado(null);
-      }
-    },
-    [empleados, carnetMap],
-  );
-
   const reiniciar = useCallback(() => {
     setFoto(null);
     setResultado(null);
     setAviso(null);
-    if (modoTiqueador) {
-      setCarnetTexto('');
-      setEmpleadoSeleccionado(null);
-    }
-  }, [modoTiqueador]);
+  }, []);
 
   const alCapturar = useCallback((captura: ArchivoLocal) => {
     setFoto(captura);
@@ -339,14 +248,6 @@ export default function AttendanceScreen({
 
   const registrar = useCallback(async () => {
     if (!foto || enviando) return;
-    if (!empleadoSeleccionado) {
-      setAviso({
-        tono: 'warning',
-        titulo: 'Selecciona un empleado',
-        texto: 'Debes indicar qué empleado está registrando su asistencia.',
-      });
-      return;
-    }
     setEnviando(true);
     setAviso(null);
 
@@ -380,7 +281,6 @@ export default function AttendanceScreen({
           fotoUri: foto.uri,
           fileName: foto.name,
           locationId: tiendaId,
-          usuarioId: empleadoSeleccionado.id,
           recorte: foto.recorte,
         },
         token,
@@ -393,10 +293,29 @@ export default function AttendanceScreen({
         return;
       }
 
+      if (data.sinRostro) {
+        setAviso({
+          tono: 'warning',
+          titulo: 'No se detectó un rostro',
+          texto: 'Centra tu rostro dentro del óvalo con buena luz e intentá de nuevo.',
+        });
+        return;
+      }
+
+      if (data.variosRostros) {
+        setAviso({
+          tono: 'warning',
+          titulo: 'Varios rostros detectados',
+          texto: 'Solo debe aparecer una persona frente a la cámara.',
+        });
+        return;
+      }
+
       setAviso({
-        tono: 'error',
-        titulo: 'No se pudo registrar',
-        texto: 'No se pudo confirmar la asistencia. Por favor intenta nuevamente.',
+        tono: 'warning',
+        titulo: 'Usuario desconocido',
+        texto:
+          'No se reconoció tu rostro (similitud menor al umbral). Debes estar registrado previamente.',
       });
     } catch (err) {
       if (modoTiqueador && err instanceof ApiError && err.status === 401) {
@@ -417,7 +336,6 @@ export default function AttendanceScreen({
       setEnviando(false);
     }
   }, [
-    empleadoSeleccionado,
     enviando,
     foto,
     modoTiqueador,
@@ -428,16 +346,6 @@ export default function AttendanceScreen({
 
   const registrado = resultado?.reconocido ? resultado.asistencia : undefined;
   const ocupado = enviando;
-
-  const empleadosFiltrados = empleados.filter((e) => {
-    const q = busquedaEmpleado.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      e.nombreCompleto.toLowerCase().includes(q) ||
-      e.email.toLowerCase().includes(q) ||
-      e.rol.toLowerCase().includes(q)
-    );
-  });
 
   // Sin tienda configurada no se puede marcar: el marcaje quedaría sin tienda.
   const SinTienda = (
@@ -486,103 +394,6 @@ export default function AttendanceScreen({
     </Pressable>
   ) : null;
 
-  const CardIdentificacionCarnet = (
-    <View style={styles.carnetCard}>
-      <View style={styles.carnetHead}>
-        <View style={styles.carnetIcono}>
-          <Ionicons name="card-outline" size={iconSize.md} color={colors.primary} />
-        </View>
-        <View style={styles.carnetHeadTexto}>
-          <Text style={styles.carnetTitulo}>Identificación por Carnet (C.I.)</Text>
-          <Text style={styles.carnetSubtitulo}>
-            Ingresa tu número de documento para reconocerte en el sistema
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.carnetInputFila}>
-        <Ionicons name="search" size={18} color={colors.textMuted} style={styles.carnetInputIcono} />
-        <TextInput
-          style={styles.carnetInput}
-          placeholder="Escribe tu Nº de carnet (C.I.)…"
-          placeholderTextColor={colors.textMuted}
-          value={carnetTexto}
-          onChangeText={manejarCambioCarnet}
-          keyboardType="default"
-          autoCapitalize="none"
-          autoCorrect={false}
-          editable={!ocupado}
-        />
-        {carnetTexto.length > 0 ? (
-          <Pressable
-            onPress={() => {
-              setCarnetTexto('');
-              setEmpleadoSeleccionado(null);
-              setFoto(null);
-            }}
-            style={styles.carnetBtnLimpiar}
-            hitSlop={8}
-          >
-            <Ionicons name="close-circle" size={20} color={colors.textMuted} />
-          </Pressable>
-        ) : null}
-      </View>
-
-      {/* Estado del reconocimiento */}
-      {empleadoSeleccionado ? (
-        <View style={styles.carnetReconocido}>
-          <View style={styles.carnetAvatar}>
-            <Ionicons name="checkmark-circle" size={22} color={colors.success} />
-          </View>
-          <View style={styles.carnetInfo}>
-            <Text style={styles.carnetNombre} numberOfLines={1}>
-              {empleadoSeleccionado.nombreCompleto}
-            </Text>
-            <Text style={styles.carnetDetalle} numberOfLines={1}>
-              Personal Reconocido · Rol: {empleadoSeleccionado.rol} · C.I.: {carnetTexto || obtenerCarnetDeUsuario(empleadoSeleccionado.id, carnetMap) || empleadoSeleccionado.id}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => setEligiendoEmpleado(true)}
-            style={styles.carnetBtnCambiar}
-            hitSlop={8}
-          >
-            <Text style={styles.carnetBtnCambiarTexto}>Cambiar</Text>
-          </Pressable>
-        </View>
-      ) : carnetTexto.trim().length > 0 ? (
-        <View style={styles.carnetNoEncontrado}>
-          <Ionicons name="alert-circle-outline" size={20} color={colors.warning} />
-          <View style={styles.carnetNoEncontradoInfo}>
-            <Text style={styles.carnetNoEncontradoTexto}>
-              Carnet "{carnetTexto}" no reconocido en el personal.
-            </Text>
-            <Pressable
-              onPress={() => {
-                setCarnetVinculando(carnetTexto.trim());
-                setEligiendoEmpleado(true);
-              }}
-              style={styles.btnVincular}
-            >
-              <Text style={styles.btnVincularTexto}>Vincular carnet a mi nombre</Text>
-              <Ionicons name="arrow-forward" size={14} color={colors.primary} />
-            </Pressable>
-          </View>
-        </View>
-      ) : (
-        <Pressable
-          onPress={() => setEligiendoEmpleado(true)}
-          style={styles.linkListaPersonal}
-          hitSlop={8}
-        >
-          <Text style={styles.linkListaPersonalTexto}>
-            ¿No recuerdas tu número? Seleccionar de la lista de personal →
-          </Text>
-        </Pressable>
-      )}
-    </View>
-  );
-
   const GuiaCondiciones = (
     <View style={styles.condicionesCard}>
       <Text style={styles.condicionesTitulo}>Validación de captura en tiempo real:</Text>
@@ -614,10 +425,10 @@ export default function AttendanceScreen({
       <View style={styles.fotoListaInfo}>
         <View style={styles.fotoListaHead}>
           <Ionicons name="checkmark-circle" size={16} color={colors.success} />
-          <Text style={styles.fotoListaTexto}>Foto testigo lista</Text>
+          <Text style={styles.fotoListaTexto}>Foto lista</Text>
         </View>
         <Text style={styles.fotoListaDetalle} numberOfLines={1}>
-          {empleadoSeleccionado?.nombreCompleto ?? 'Empleado seleccionado'}
+          Se verificará tu identidad por reconocimiento facial
         </Text>
       </View>
       <Pressable
@@ -670,16 +481,14 @@ export default function AttendanceScreen({
     <PrimaryCTA
       label={
         enviando
-          ? 'Registrando asistencia…'
-          : !empleadoSeleccionado
-            ? 'Ingresa tu carnet para identificarte'
-            : foto
-              ? `Confirmar marcaje de ${empleadoSeleccionado.nombre.split(' ')[0]}`
-              : 'Tomar foto de marcaje'
+          ? 'Verificando rostro…'
+          : foto
+            ? 'Confirmar marcaje'
+            : 'Tomar foto de marcaje'
       }
       iconName="finger-print"
       onPress={() => registrar()}
-      disabled={!foto || ocupado || faltaTienda || !empleadoSeleccionado}
+      disabled={!foto || ocupado || faltaTienda}
     />
   );
 
@@ -700,118 +509,9 @@ export default function AttendanceScreen({
   const Marcaje = registrado ? (
     <MarcajeRegistrado
       asistencia={registrado}
-      carnet={carnetTexto || obtenerCarnetDeUsuario(registrado.usuarioId, carnetMap)}
       onRepetir={reiniciar}
     />
   ) : null;
-
-  const ModalSelectorEmpleado = (
-    <Modal
-      visible={eligiendoEmpleado}
-      transparent
-      animationType="fade"
-      onRequestClose={() => {
-        setEligiendoEmpleado(false);
-        setCarnetVinculando(null);
-      }}
-    >
-      <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
-          <View style={styles.modalHead}>
-            <View style={styles.modalHeadTexto}>
-              <Text style={styles.modalTitulo}>Seleccionar personal</Text>
-              <Text style={styles.modalSubtitulo}>
-                {carnetVinculando
-                  ? `Vincula el carnet "${carnetVinculando}" a tu nombre`
-                  : '¿Quién va a marcar asistencia?'}
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => {
-                setEligiendoEmpleado(false);
-                setCarnetVinculando(null);
-              }}
-              hitSlop={8}
-              style={styles.modalCerrar}
-            >
-              <Ionicons name="close" size={22} color={colors.textMuted} />
-            </Pressable>
-          </View>
-
-          <TextInput
-            style={styles.busquedaInput}
-            placeholder="Buscar por nombre o correo…"
-            placeholderTextColor={colors.textMuted}
-            value={busquedaEmpleado}
-            onChangeText={setBusquedaEmpleado}
-            autoCapitalize="none"
-            clearButtonMode="while-editing"
-          />
-
-          <ScrollView style={styles.modalLista} showsVerticalScrollIndicator={false}>
-            {empleadosFiltrados.map((emp) => {
-              const seleccionado = empleadoSeleccionado?.id === emp.id;
-              const ciDeEmp = obtenerCarnetDeUsuario(emp.id, carnetMap);
-              return (
-                <Pressable
-                  key={emp.id}
-                  style={({ pressed }) => [
-                    styles.empleadoItem,
-                    seleccionado && styles.empleadoItemActivo,
-                    pressed && styles.pressed,
-                  ]}
-                  onPress={async () => {
-                    setEmpleadoSeleccionado(emp);
-                    setEligiendoEmpleado(false);
-                    setAviso(null);
-                    const aVincular =
-                      carnetVinculando ||
-                      (carnetTexto.trim() &&
-                      !buscarPorCarnet(carnetTexto.trim(), empleados, carnetMap)
-                        ? carnetTexto.trim()
-                        : null);
-
-                    if (aVincular) {
-                      const nuevoMapa = await guardarCarnet(aVincular, emp.id);
-                      setCarnetMap(nuevoMapa);
-                      setCarnetTexto(aVincular);
-                    } else if (ciDeEmp) {
-                      setCarnetTexto(ciDeEmp);
-                    }
-                    setCarnetVinculando(null);
-                  }}
-                >
-                  <View
-                    style={[
-                      styles.empleadoItemAvatar,
-                      seleccionado && styles.empleadoItemAvatarActivo,
-                    ]}
-                  >
-                    <Ionicons
-                      name="person"
-                      size={18}
-                      color={seleccionado ? colors.white : colors.primary}
-                    />
-                  </View>
-                  <View style={styles.empleadoItemInfo}>
-                    <Text style={styles.empleadoItemNombre} numberOfLines={1}>
-                      {emp.nombreCompleto}
-                    </Text>
-                    <Text style={styles.empleadoItemRol} numberOfLines={1}>
-                      C.I.: {ciDeEmp ?? emp.id} · {emp.rol}
-                    </Text>
-                  </View>
-                  {seleccionado ? (
-                    <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
-  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -853,7 +553,6 @@ export default function AttendanceScreen({
             showsVerticalScrollIndicator={false}
           >
             {BarraTienda}
-            {CardIdentificacionCarnet}
             <View style={styles.card}>
               {Encabezado}
               {Marcaje ? null : (
@@ -875,7 +574,6 @@ export default function AttendanceScreen({
         >
           <View style={styles.columna} onLayout={medirContenido}>
             {BarraTienda}
-            {CardIdentificacionCarnet}
 
             {cargandoTerminal ? (
               <View style={styles.card}>
@@ -909,8 +607,6 @@ export default function AttendanceScreen({
           </View>
         </ScrollView>
       )}
-
-      {ModalSelectorEmpleado}
 
       <TiendaSelector
         visible={eligiendoTienda}
@@ -966,11 +662,9 @@ export default function AttendanceScreen({
 /** Tarjeta de éxito: quién, a qué hora y en qué tienda. */
 function MarcajeRegistrado({
   asistencia,
-  carnet,
   onRepetir,
 }: {
   asistencia: Asistencia;
-  carnet?: string | null;
   onRepetir: () => void;
 }) {
   const manual = asistencia.metodo === 'manual';
@@ -1006,12 +700,6 @@ function MarcajeRegistrado({
       </View>
 
       <View style={styles.datos}>
-        {carnet ? (
-          <Dato
-            icon="card-outline"
-            texto={`Documento (C.I.): ${carnet}`}
-          />
-        ) : null}
         <Dato
           icon="calendar-outline"
           texto={fechaDe(asistencia.fecha)}
