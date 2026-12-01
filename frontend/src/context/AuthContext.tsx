@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AuthContext } from './AuthContextDefinition';
 import { api } from '../api/client';
 import type { User, LoginCredentials, AuthResponse, UserRole } from '../types/auth.types';
@@ -6,21 +6,49 @@ import type { User, LoginCredentials, AuthResponse, UserRole } from '../types/au
 const TOKEN_KEY = 'auth_token';
 const USER_KEY = 'auth_user';
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  // Restaurar la sesión evita que ProtectedRoute redirija al login al recargar
-  // la página o al navegar después de que el navegador rehidrate la aplicación.
-  const [user, setUser] = useState<User | null>(() => {
-    try {
-      const savedUser = localStorage.getItem(USER_KEY);
-      return savedUser ? (JSON.parse(savedUser) as User) : null;
-    } catch {
-      localStorage.removeItem(USER_KEY);
-      return null;
-    }
-  });
+function readStoredUser(): User | null {
+  try {
+    const savedUser = localStorage.getItem(USER_KEY);
+    return savedUser ? (JSON.parse(savedUser) as User) : null;
+  } catch {
+    localStorage.removeItem(USER_KEY);
+    return null;
+  }
+}
 
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(readStoredUser);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+
+  useEffect(() => {
+    const savedToken = localStorage.getItem(TOKEN_KEY);
+    if (!savedToken) return;
+
+    let active = true;
+    api
+      .get<User>('/auth/me')
+      .then((freshUser) => {
+        if (!active) return;
+        setUser(freshUser);
+        setToken(savedToken);
+        localStorage.setItem(USER_KEY, JSON.stringify(freshUser));
+      })
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+        setToken(null);
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const logout = () => {
     setUser(null);
@@ -44,10 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const hasRole = (roles: UserRole | UserRole[]): boolean => {
     if (!user) return false;
-    if (Array.isArray(roles)) {
-      return roles.includes(user.rol);
-    }
-    return user.rol === roles;
+    return Array.isArray(roles) ? roles.includes(user.rol) : user.rol === roles;
   };
 
   return (

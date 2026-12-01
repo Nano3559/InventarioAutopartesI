@@ -84,7 +84,9 @@ export async function apiClient<T>(endpoint: string, options: RequestOptions = {
         if (token && !endpoint.includes('/auth/login')) {
           localStorage.removeItem('auth_token');
           localStorage.removeItem('auth_user');
-          window.location.href = '/login';
+          if (!window.location.pathname.startsWith('/login')) {
+            window.location.href = '/login';
+          }
         }
       }
       const errorMessage = data?.message 
