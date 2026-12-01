@@ -13,9 +13,11 @@ import { secretoJwt } from '../common/env';
   imports: [
     PassportModule,
     TypeOrmModule.forFeature([User, TerminalSession]),
-    JwtModule.register({
-      secret: secretoJwt(),
-      signOptions: { expiresIn: '8h' },
+    JwtModule.registerAsync({
+      useFactory: () => ({
+        secret: secretoJwt(),
+        signOptions: { expiresIn: '8h' },
+      }),
     }),
   ],
   controllers: [AuthController],
