@@ -41,13 +41,13 @@ Dependencias de runtime clave:
 Decisiones:
 
 - **TypeORM + PostgreSQL** con `autoLoadEntities` y `synchronize` controlado por
-  `DB_SYNC` (true en dev, false en prod). `schema.sql` es el esquema de referencia
-  (ojo: no define `factura_items`, que sí existe como entidad).
+  `DB_SYNC` (false por omisión en producción; true solo en desarrollo explícito). `schema.sql`
+  es el esquema de referencia alineado con las 18 entidades y `sql/seguridad-auditoria.sql`.
 - **Sin Swagger**: la API se documenta a mano en `api.md`.
-- **Prefijo global `/api`**, CORS habilitado, puerto 3000 por default.
-- **Una sola familia `@bwip-js` por plataforma**: `@bwip-js/node` (backend),
-  `@bwip-js/browser` (web), `@bwip-js/react-native` (móvil). Mismo proyecto en las 3, tipos
-  incluidos, sin dependencias nativas. **No** usar `jsbarcode` ni `bwip-js` v3.
+- **Prefijo global `/api`**, CORS configurado por entorno, Helmet, Throttler y puerto fijo.
+- **Códigos de barras y escaneo**: `@bwip-js/node` (backend), `@bwip-js/browser` (web) para
+  generación Code128; en móvil el escaneo se realiza directamente con `expo-camera` (sin
+  `@bwip-js/react-native`). **No** usar `jsbarcode` ni `bwip-js` v3.
 - **La IA corre dentro del backend**: un 2º servicio de inferencia no cabe cómodo en Render
   Free (512 MB, 750 h/mes) y agrega un 2º cold start. Ver [arquitectura.md](arquitectura.md) §3.2.
 

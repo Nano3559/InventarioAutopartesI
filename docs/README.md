@@ -10,7 +10,7 @@ entender, correr, mantener y desplegar el proyecto.
 | :--- | :--- | :--- |
 | [Git Convention](git-convention.md) | Ramas, mensajes de commit (Conventional Commits), flujo de PR y definición de "terminado" | Antes de crear una rama, commitear o mergear |
 | [Stack Tecnológico](stack-tecnologico.md) | Versiones exactas, dependencias clave y justificación de cada tecnología | Antes de agregar una dependencia nueva |
-| [Arquitectura](arquitectura.md) | Diagramas, entidades, módulos NestJS, RBAC, flujos críticos y el reconocimiento facial del Hito 3 (ArcFace in-process, sin detector) | Al tocar backend o referirse a modelos de datos |
+| [Arquitectura](arquitectura.md) | Diagramas, entidades, módulos NestJS, RBAC, flujos críticos y reconocimiento facial (ArcFace + SCRFD in-process) | Al tocar backend o referirse a modelos de datos |
 | [Variables de Entorno](entornos.md) | `.env` por subproyecto: variables, defaults y cómo cargarlas | Al configurar un entorno local o de producción |
 | [Despliegue](despliegue.md) | Publicación en Vercel, Render y EAS para la app móvil | En tareas de release/deploy |
 | [API Reference](api.md) | Endpoints REST del backend con prefijo, método y ruta | Al consumir la API desde web o móvil |
@@ -19,6 +19,7 @@ entender, correr, mantener y desplegar el proyecto.
 | [Errores y soluciones de la IA de viabilidad](errores.md) | Errores de coherencia y rentabilidad, correcciones verificadas y prompts disponibles | Al revisar las correcciones solicitadas para la predicción comercial |
 | [Auditoría de Seguridad](auditoria-seguridad.md) | Vulnerabilidades (CVSS/OWASP), hallazgos críticos (fuga de credenciales, precios, JWT) y plan de mitigación | Al revisar la seguridad del sistema y preparar hardening |
 | [Auditoría de Funcionamiento y Limpieza](auditoria-funcionamiento-y-limpieza.md) | Inventario priorizado de archivos basura, código muerto, coherencia entre módulos y plan de depuración | Al limpiar el repositorio y auditar la lógica de negocio |
+| [Matriz QA de Seguridad Web](qa-seguridad-web.md) | Verificación integrada de rutas por rol, 401/403, sede activa, impresión segura, CSP y controles financieros | Al validar el cierre de M-AUD-03 y M-AUD-07 |
 | [E2E Asistencia](e2e-asistencia.md) | Protocolo R5: registro facial, escáner y marcaje en dispositivo físico + tabla de scores | Al probar el flujo facial en el celular |
 | [Demo Web](demo-web.md) | Guía de demostración M8: códigos de barras, personal, historial y dashboard | Al realizar la demostración web del Hito 3 |
 

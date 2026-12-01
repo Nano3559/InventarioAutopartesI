@@ -92,7 +92,7 @@ Infraestructura compartida:
 | `src/common/image-upload.ts` | `multerImagenes()` + `imageFileFilter`: `FileInterceptor` con `memoryStorage`, filtro `image/*` y tope de 10 MB (producto, rostro) |
 | `src/auth/jwt-auth.guard.ts` + `roles.guard.ts` | Guard global de JWT + RBAC |
 
-### 3.2 Reconocimiento facial: ArcFace in-process, **sin modelo detector**
+### 3.2 Reconocimiento facial: ArcFace + SCRFD in-process
 
 Un solo proceso de Node hace **todo**: no hay microservicio Python/FastAPI, ni cliente HTTP,
 ni `FACE_SERVICE_URL` / `FACE_API_KEY`. Motivo práctico: en Render Free (512 MB, 750 h/mes)

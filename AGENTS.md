@@ -33,7 +33,7 @@ Archivos raíz: `Plan Hito 3.md`, `requerimientos.md`, `README.md` y `docs/` (do
 
 ## Reconocimiento de autopartes (módulo independiente)
 
-`ai-service/` usa KaggleHub y el dataset obligatorio `gpiosenka/car-parts-40-classes`, inspeccionado antes de decidir clases. Entrenamiento YOLO11n-cls clasificación, nunca detección; `test` queda físicamente fuera del entrenamiento. FastAPI interno (`127.0.0.1:8001`) sirve `/health`, `/predict`, `/model/info` y `/classes`; web y móvil acceden únicamente mediante `/api/part-recognition` en NestJS con rol `cliente`. No reemplaza ArcFace/SCRFD facial, ni la búsqueda por imagen del catálogo. Pesos, dataset y uploads no se versionan. Ver [ai-service/README.md](ai-service/README.md) y [ai-service/VERIFICATION.md](ai-service/VERIFICATION.md). `users.rol` es varchar, asignado por admin; no se aplican roles automáticamente. Python nunca accede a Supabase.
+`ai-service/` usa KaggleHub y el dataset `gpiosenka/car-parts-40-classes` (50 clases verificadas en el checkpoint activo, ver `ai-service/VERIFICATION.md`). Entrenamiento YOLO11n-cls clasificación, nunca detección; `test` queda físicamente fuera del entrenamiento. FastAPI interno (`127.0.0.1:8001`) sirve `/health`, `/predict`, `/model/info` y `/classes`; web y móvil acceden únicamente mediante `/api/part-recognition` en NestJS con rol `cliente`. No reemplaza ArcFace/SCRFD facial, ni la búsqueda por imagen del catálogo. Pesos, dataset y uploads no se versionan. Ver [ai-service/README.md](ai-service/README.md) y [ai-service/VERIFICATION.md](ai-service/VERIFICATION.md). `users.rol` es varchar, asignado por admin; no se aplican roles automáticamente. Python nunca accede a Supabase.
 
 ## Hito 3 — en curso (29/09 → 06/10/2026)
 
@@ -47,7 +47,7 @@ Plan día a día en `Plan Hito 3.md` (8 días, 3 personas, 1 tarea diaria por pe
 **Decisiones tomadas** (estaban abiertas en `Documento de Integración Hito 3.md`; ese documento quedó desactualizado respecto a estas):
 
 - **Identidad de producto:** Code128 generado por el equipo → `products.codigo`, formato `AP-<id>-<codigoFabrica>`. Etiqueta **solo barras** (`includetext: false`), sin texto legible.
-- **Librería de códigos de barras:** `@bwip-js/node` (backend), `@bwip-js/browser` (web), `@bwip-js/react-native` (móvil). **No usar `jsbarcode` ni `bwip-js` v3.**
+- **Librería de códigos de barras:** `@bwip-js/node` (backend), `@bwip-js/browser` (web); en móvil el escaneo se realiza directamente con `expo-camera` (sin `@bwip-js/react-native`). **No usar `jsbarcode` ni `bwip-js` v3.**
 - **Reconocimiento facial:** ArcFace ONNX int8 (**Apache-2.0**, `onnxmodelzoo/arcfaceresnet100-11-int8`) ejecutado **dentro de NestJS con `onnxruntime-node`** — un solo servicio. **No hay microservicio FastAPI**, ni `FACE_SERVICE_URL` / `FACE_API_KEY`.
 - **Alineación facial (SCRFD) — por qué ArcFace no distinguía "quién es quién":** el recorte cuadrado **sin alinear** degrada la precisión y hace inalcanzable el umbral 0.8 (con caras sin alinear el coseno "misma persona" ronda 0.28–0.45 y todo marcaba "usuario desconocido"). ArcFace se entrenó con caras **alineadas** (ojos horizontales, centradas, 112×112). Plan: detectar con **SCRFD** (detector de una etapa, familia YOLO, Apache-2.0 — caja + **5 landmarks**) y aplicar el warp de alineación a la plantilla ArcFace 112×112 antes del embedding. **Hecho en el spike** `backend/spike/python/reconocer_rostro.py` (con modo `--registrar` para recalcular embeddings). **Pendiente: portar la alineación a `FaceService` (NestJS) y re-registrar los rostros.** YOLO a secas no alcanza: detecta pero no alinea.
 - **Umbral de confianza:** `UMBRAL_CONFIANZA_FACIAL` usa **similitud coseno** (rango típico "misma persona" 0.28–0.45). El negocio lo pide **estricto: 0.8** por defecto (`backend/src/common/constants.ts`): por debajo, `POST /attendance/check` responde `reconocido:false` **sin candidatos** y la app muestra "usuario desconocido, debe registrarse" (no hay selección manual en el camino automático). Es configurable por env `UMBRAL_CONFIANZA_FACIAL` (finito y 0<v≤1; inválido → 0.8): si un registrado sale "desconocido" en buena luz, hay que **bajarlo en el entorno** (Render), no en el código. Se lee en `GET /face/status`.
@@ -68,7 +68,7 @@ Plan día a día en `Plan Hito 3.md` (8 días, 3 personas, 1 tarea diaria por pe
 
 ## Backend (`backend/`)
 
-Módulos NestJS: `auth`, `users`, `products`, `locations`, `sales`, `movimientos`, `solicitudes`, `proveedores`, `costos`, `devoluciones`, `precios`, `reportes`, `attendance`, `face` (`src/face/`: reconocimiento facial in-process con ArcFace). 15 entidades TypeORM en `src/entities/`. `schema.sql` = esquema PostgreSQL de referencia (ojo: no define `factura_items`, que sí existe como entidad).
+Módulos NestJS: `auth`, `users`, `products`, `locations`, `sales`, `movimientos`, `solicitudes`, `proveedores`, `costos`, `devoluciones`, `precios`, `reportes`, `attendance`, `face` (`src/face/`: reconocimiento facial in-process con ArcFace + SCRFD), `terminal`, `part-recognition`. 18 entidades TypeORM en `src/entities/`. `schema.sql` = esquema PostgreSQL de referencia alineado con las entidades y `sql/seguridad-auditoria.sql`.
 
 ### Comandos
 - `npm run start:dev` — dev con hot-reload (`nest start --watch`).
