@@ -4,17 +4,9 @@ import { api } from '../api/client';
 import type { User, LoginCredentials, AuthResponse, UserRole } from '../types/auth.types';
 
 const TOKEN_KEY = 'auth_token';
-const USER_KEY = 'auth_user';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => {
-    try {
-      const raw = localStorage.getItem(USER_KEY);
-      return raw ? (JSON.parse(raw) as User) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState<User | null>(null);
 
   const [token, setToken] = useState<string | null>(() =>
     localStorage.getItem(TOKEN_KEY),
@@ -35,12 +27,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         setUser(freshUser);
         setToken(savedToken);
-        localStorage.setItem(USER_KEY, JSON.stringify(freshUser));
       })
       .catch(() => {
         if (!active) return;
         localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
         setUser(null);
         setToken(null);
       })
@@ -57,7 +47,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setToken(null);
     localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
   };
 
   const login = async (credentials: LoginCredentials) => {
@@ -67,7 +56,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(response.token);
       setUser(response.user);
       localStorage.setItem(TOKEN_KEY, response.token);
-      localStorage.setItem(USER_KEY, JSON.stringify(response.user));
     } finally {
       setIsLoading(false);
     }

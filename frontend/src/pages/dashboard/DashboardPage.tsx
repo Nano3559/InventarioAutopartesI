@@ -19,10 +19,11 @@ import { reportesService, type DashboardData } from '../../services/reportes.ser
 export function DashboardPage() {
   const { user } = useAuth();
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => user?.rol === 'admin');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (user?.rol !== 'admin') return;
     async function load() {
       try {
         const data = await reportesService.getDashboard();
@@ -35,7 +36,7 @@ export function DashboardPage() {
       }
     }
     load();
-  }, []);
+  }, [user?.rol]);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
