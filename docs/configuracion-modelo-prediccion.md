@@ -25,7 +25,7 @@ Es un modelo de aprendizaje supervisado sobre datos tabulares. No utiliza un mod
 
 | Archivo | Función |
 | :--- | :--- |
-| [dataset_entrenamiento.csv](../dataset_entrenamiento.csv) | Datos tabulares y etiquetas de entrenamiento |
+| [notebooks/dataset_entrenamiento.csv](../notebooks/dataset_entrenamiento.csv) | Datos tabulares y etiquetas de entrenamiento |
 | [Notebook original](../notebooks/entrenamiento_exito_autopartes.ipynb) | Desarrollo del entrenamiento original para Colab |
 | [train_predictive_model.py](../notebooks/train_predictive_model.py) | Entrenamiento local, evaluación, exportación y comprobación Python/ONNX |
 | [requirements-predictive.txt](../notebooks/requirements-predictive.txt) | Versiones de las dependencias Python |
@@ -39,7 +39,7 @@ Los artefactos de `backend/models/` están ignorados por Git. Un clon nuevo nece
 
 ## 3. Dataset y variable objetivo
 
-La fuente predeterminada es `dataset_entrenamiento.csv`, ubicado en la raíz. El snapshot local contiene **37 registros**, distribuidos así:
+La fuente predeterminada es `notebooks/dataset_entrenamiento.csv`. El snapshot local contiene **37 registros**, distribuidos así:
 
 | Clase | Significado | Registros |
 | :--- | :--- | ---: |

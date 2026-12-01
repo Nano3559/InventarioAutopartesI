@@ -29,7 +29,14 @@ export class MovimientosService {
       .leftJoinAndSelect('m.product', 'product')
       .leftJoinAndSelect('m.origen', 'origen')
       .leftJoinAndSelect('m.destino', 'destino')
-      .leftJoinAndSelect('m.usuario', 'usuario')
+      .leftJoin('m.usuario', 'usuario')
+      .addSelect([
+        'usuario.id',
+        'usuario.nombre',
+        'usuario.apellido',
+        'usuario.email',
+        'usuario.rol',
+      ])
       .orderBy('m.id', 'DESC')
       .getMany();
   }

@@ -528,6 +528,7 @@ export class FaceService implements OnModuleInit {
   }> {
     const usuarios = await this.usersRepo.find({
       where: { activo: true, facePhoto: Not(IsNull()) },
+      select: { id: true, nombre: true, facePhoto: true, embedding: true },
     });
     if (!usuarios.length) return { actualizados: 0, total: 0 };
 

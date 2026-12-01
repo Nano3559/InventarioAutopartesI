@@ -35,7 +35,17 @@ export async function apiClient<T>(endpoint: string, options: RequestOptions = {
     defaultHeaders['Authorization'] = `Bearer ${token}`;
   }
 
-  let url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  let url: string;
+  if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
+    const allowedOrigin = new URL(API_BASE_URL, window.location.origin).origin;
+    const targetOrigin = new URL(endpoint).origin;
+    if (targetOrigin !== allowedOrigin) {
+      throw new ApiError(400, 'Origen de API no permitido');
+    }
+    url = endpoint;
+  } else {
+    url = `${API_BASE_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  }
 
   if (params) {
     const searchParams = new URLSearchParams();
@@ -51,6 +61,7 @@ export async function apiClient<T>(endpoint: string, options: RequestOptions = {
   }
 
   const config: RequestInit = {
+    signal: customConfig.signal ?? AbortSignal.timeout(30_000),
     ...customConfig,
     headers: {
       ...defaultHeaders,
@@ -87,7 +98,10 @@ export async function apiClient<T>(endpoint: string, options: RequestOptions = {
     if (error instanceof ApiError) {
       throw error;
     }
-    throw new ApiError(500, (error as Error)?.message || 'Error de conexión con el servidor');
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new ApiError(408, 'Tiempo de espera agotado al conectar con el servidor');
+    }
+    throw new ApiError(0, (error as Error)?.message || 'Error de conexión con el servidor');
   }
 }
 

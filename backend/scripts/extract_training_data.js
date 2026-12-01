@@ -125,7 +125,7 @@ async function extractTrainingData() {
     )
   ].join('\n');
 
-  const outputPath = path.join(__dirname, '..', '..', 'dataset_entrenamiento.csv');
+  const outputPath = path.join(__dirname, '..', '..', 'notebooks', 'dataset_entrenamiento.csv');
   fs.writeFileSync(outputPath, csvContent, 'utf-8');
 
   console.log(`\n✅ Archivo CSV generado con éxito en:`);
