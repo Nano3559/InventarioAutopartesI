@@ -13,6 +13,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { login } from '../api/auth';
 import { ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import type { User } from '../types';
 import { PrimaryCTA } from '.';
 import {
   colors,
@@ -33,8 +34,10 @@ interface AdminPasswordGateProps {
   motivo: string;
   /** Texto del botón de confirmar. */
   confirmar?: string;
+  /** Email del admin cuando el kiosco opera sin sesión completa de usuario. */
+  email?: string | null;
   onCancel?: () => void;
-  onSuccess: () => void;
+  onSuccess: (adminToken: string, adminUser: User) => void | Promise<void>;
 }
 
 /**
@@ -55,10 +58,12 @@ export default function AdminPasswordGate({
   visible,
   motivo,
   confirmar = 'Confirmar',
+  email: emailProp,
   onCancel,
   onSuccess,
 }: AdminPasswordGateProps) {
   const { user } = useAuth();
+  const correoAdmin = emailProp ?? user?.email ?? null;
   const [password, setPassword] = useState('');
   const [visiblePassword, setVisiblePassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,20 +82,20 @@ export default function AdminPasswordGate({
 
   const confirmarAcceso = useCallback(async () => {
     if (!password || enviando) return;
-    if (!user?.email) {
-      setError('No hay sesión activa.');
+    if (!correoAdmin) {
+      setError('No hay correo de administrador para verificar.');
       return;
     }
     setEnviando(true);
     setError(null);
     try {
-      const data = await login(user.email, password);
+      const data = await login(correoAdmin, password);
       if (data.user.rol !== 'admin') {
         setError('Esa cuenta no es administradora.');
         return;
       }
+      await onSuccess(data.token, data.user);
       limpiar();
-      onSuccess();
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -100,7 +105,7 @@ export default function AdminPasswordGate({
     } finally {
       setEnviando(false);
     }
-  }, [enviando, onSuccess, password, user?.email, limpiar]);
+  }, [enviando, onSuccess, password, correoAdmin, limpiar]);
 
   return (
     <Modal

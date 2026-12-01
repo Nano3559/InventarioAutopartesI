@@ -25,6 +25,10 @@ import {
   type Asistencia,
 } from '../api/attendance';
 import {
+  crearSesionTerminal,
+  revocarSesionTerminal,
+} from '../api/terminal';
+import {
   listarUsuarios,
   type UsuarioListado,
 } from '../api/users';
@@ -37,9 +41,15 @@ import {
 import type { Location } from '../api/locations';
 import { getToken } from '../storage/token';
 import {
+  clearTerminalSession,
   getTerminal,
+  getTerminalSession,
+  getTiqueadorAdminEmail,
   saveTerminal,
+  saveTerminalSession,
+  setTiqueadorAdminEmail,
   type ConfigTerminal,
+  type TerminalSessionData,
 } from '../storage/terminal';
 import {
   getCarnetMap,
@@ -109,7 +119,7 @@ export default function AttendanceScreen({
   onSalir?: () => void;
 }) {
   const navigation = useNavigation();
-  const { user } = useAuth();
+  const { user, signInWithSession } = useAuth();
   const { width, height } = useWindowDimensions();
 
   /**
@@ -147,8 +157,11 @@ export default function AttendanceScreen({
   const [eligiendoEmpleado, setEligiendoEmpleado] = useState(false);
   const [busquedaEmpleado, setBusquedaEmpleado] = useState('');
 
-  // ── Tienda del terminal (tarea R9) ──────────────────────────────────────────
+  // ── Tienda del terminal (tarea R9) y sesión limitada (R-AUD-03) ─────────────
   const [terminal, setTerminal] = useState<ConfigTerminal | null>(null);
+  const [terminalSession, setTerminalSession] = useState<TerminalSessionData | null>(null);
+  const [adminEmailKiosco, setAdminEmailKiosco] = useState<string | null>(null);
+  const [adminTokenEfimero, setAdminTokenEfimero] = useState<string | null>(null);
   const [cargandoTerminal, setCargandoTerminal] = useState(true);
   const [eligiendoTienda, setEligiendoTienda] = useState(false);
   const [pidiendoSalida, setPidiendoSalida] = useState(false);
@@ -171,9 +184,15 @@ export default function AttendanceScreen({
   useEffect(() => {
     let vigente = true;
     void (async () => {
-      const config = await getTerminal();
+      const [config, sesion, correo] = await Promise.all([
+        getTerminal(),
+        getTerminalSession(),
+        getTiqueadorAdminEmail(),
+      ]);
       if (vigente) {
         setTerminal(config);
+        setTerminalSession(sesion);
+        setAdminEmailKiosco(correo);
         setCargandoTerminal(false);
       }
     })();
@@ -184,6 +203,7 @@ export default function AttendanceScreen({
 
   // Cargar lista de empleados activos y seleccionar al usuario por defecto
   useEffect(() => {
+    if (modoTiqueador) return;
     let vigente = true;
     void (async () => {
       try {
@@ -215,23 +235,70 @@ export default function AttendanceScreen({
   const nombreTienda = terminal?.tiendaNombre ?? user?.tienda?.nombre ?? null;
   const codigoTienda = terminal?.tiendaCodigo ?? user?.tienda?.codigo ?? null;
   const esAdmin = user?.rol === 'admin';
+  const puedeConfigurarTienda = esAdmin || modoTiqueador;
 
   const faltaTienda = tiendaId === null;
 
-  const elegirTienda = useCallback(async (tienda: Location) => {
-    const config: ConfigTerminal = {
-      tiendaId: tienda.id,
-      tiendaNombre: tienda.nombre,
-      tiendaCodigo: tienda.codigo,
-      configuradoEn: new Date().toISOString(),
-    };
-    await saveTerminal(config);
-    setTerminal(config);
-    setEligiendoTienda(false);
-    setFoto(null);
-    setResultado(null);
-    setAviso(null);
-  }, []);
+  const elegirTienda = useCallback(
+    async (tienda: Location) => {
+      const config: ConfigTerminal = {
+        tiendaId: tienda.id,
+        tiendaNombre: tienda.nombre,
+        tiendaCodigo: tienda.codigo,
+        configuradoEn: new Date().toISOString(),
+      };
+      try {
+        if (modoTiqueador && adminTokenEfimero) {
+          const nueva = await crearSesionTerminal(
+            { locationId: tienda.id, etiqueta: tienda.nombre },
+            adminTokenEfimero,
+          );
+          if (terminalSession?.id) {
+            await revocarSesionTerminal(
+              terminalSession.id,
+              adminTokenEfimero,
+            ).catch(() => undefined);
+          }
+          const sesionGuardada: TerminalSessionData = {
+            id: nueva.id,
+            token: nueva.token,
+            locationId: nueva.locationId,
+            locationNombre: nueva.locationNombre,
+            adminEmail:
+              user?.email ?? terminalSession?.adminEmail ?? adminEmailKiosco ?? '',
+            creadoEn: new Date().toISOString(),
+          };
+          await saveTerminalSession(sesionGuardada);
+          setTerminalSession(sesionGuardada);
+        }
+        await saveTerminal(config);
+        setTerminal(config);
+        setFoto(null);
+        setResultado(null);
+        setAviso(null);
+      } catch (err) {
+        setAviso({
+          tono: 'error',
+          titulo: 'No se pudo cambiar de tienda',
+          texto:
+            err instanceof ApiError
+              ? err.message
+              : 'No se pudo crear la sesión de terminal. Intentá de nuevo.',
+        });
+      } finally {
+        setAdminTokenEfimero(null);
+        setEligiendoTienda(false);
+      }
+    },
+    [
+      adminEmailKiosco,
+      adminTokenEfimero,
+      modoTiqueador,
+      terminalSession?.adminEmail,
+      terminalSession?.id,
+      user?.email,
+    ],
+  );
 
   const manejarCambioCarnet = useCallback(
     (texto: string) => {
@@ -297,7 +364,17 @@ export default function AttendanceScreen({
         }
       }
 
-      const token = await getToken();
+      const token = modoTiqueador
+        ? (terminalSession?.token ?? (await getTerminalSession())?.token ?? null)
+        : await getToken();
+      if (modoTiqueador && !token) {
+        setAviso({
+          tono: 'error',
+          titulo: 'Sesión de terminal no activa',
+          texto: 'Salí del tiqueador y volvé a ingresar con la contraseña del administrador.',
+        });
+        return;
+      }
       const data = await marcarAsistencia(
         {
           fotoUri: foto.uri,
@@ -322,6 +399,12 @@ export default function AttendanceScreen({
         texto: 'No se pudo confirmar la asistencia. Por favor intenta nuevamente.',
       });
     } catch (err) {
+      if (modoTiqueador && err instanceof ApiError && err.status === 401) {
+        await clearTerminalSession();
+        await setTiqueadorAdminEmail(null);
+        onSalir?.();
+        return;
+      }
       setAviso({
         tono: 'error',
         titulo: 'No se pudo marcar',
@@ -333,7 +416,15 @@ export default function AttendanceScreen({
     } finally {
       setEnviando(false);
     }
-  }, [empleadoSeleccionado, enviando, foto, tiendaId]);
+  }, [
+    empleadoSeleccionado,
+    enviando,
+    foto,
+    modoTiqueador,
+    onSalir,
+    terminalSession?.token,
+    tiendaId,
+  ]);
 
   const registrado = resultado?.reconocido ? resultado.asistencia : undefined;
   const ocupado = enviando;
@@ -360,7 +451,7 @@ export default function AttendanceScreen({
         tienda a la que pertenece esta tablet: queda guardado en el dispositivo y
         solo hay que configurarlo una vez.
       </Text>
-      {esAdmin ? (
+      {puedeConfigurarTienda ? (
         <PrimaryCTA
           label="Configurar tienda"
           iconName="storefront"
@@ -378,10 +469,10 @@ export default function AttendanceScreen({
   const BarraTienda = nombreTienda ? (
     <Pressable
       style={({ pressed }) => [styles.tiendaBarra, pressed && styles.pressed]}
-      onPress={esAdmin ? () => setPidiendoConfig(true) : undefined}
-      disabled={ocupado || !esAdmin}
+      onPress={puedeConfigurarTienda ? () => setPidiendoConfig(true) : undefined}
+      disabled={ocupado || !puedeConfigurarTienda}
       accessibilityRole={a11y.button}
-      accessibilityLabel={`Tienda ${nombreTienda}. ${esAdmin ? 'Cambiar tienda' : ''}`}
+      accessibilityLabel={`Tienda ${nombreTienda}. ${puedeConfigurarTienda ? 'Cambiar tienda' : ''}`}
     >
       <Ionicons name="storefront" size={iconSize.md} color={colors.primary} />
       <View style={styles.tiendaBarraInfo}>
@@ -391,7 +482,7 @@ export default function AttendanceScreen({
           {codigoTienda ? ` · ${codigoTienda}` : ''}
         </Text>
       </View>
-      {esAdmin ? <Text style={styles.tiendaBarraCambiar}>Cambiar</Text> : null}
+      {puedeConfigurarTienda ? <Text style={styles.tiendaBarraCambiar}>Cambiar</Text> : null}
     </Pressable>
   ) : null;
 
@@ -824,7 +915,11 @@ export default function AttendanceScreen({
       <TiendaSelector
         visible={eligiendoTienda}
         seleccionadaId={terminal?.tiendaId ?? null}
-        onCancel={() => setEligiendoTienda(false)}
+        token={adminTokenEfimero}
+        onCancel={() => {
+          setEligiendoTienda(false);
+          setAdminTokenEfimero(null);
+        }}
         onSelect={elegirTienda}
       />
 
@@ -833,18 +928,33 @@ export default function AttendanceScreen({
           así que no puede tocarla cualquiera que tenga la tablet en la mano. */}
       <AdminPasswordGate
         visible={pidiendoConfig}
+        email={user?.email ?? terminalSession?.adminEmail ?? adminEmailKiosco}
         motivo="Elegí la tienda a la que pertenece esta tablet. Todos los marcajes que se hagan desde acá quedan registrados en esa tienda."
         confirmar="Elegir tienda"
         onCancel={() => setPidiendoConfig(false)}
-        onSuccess={() => setEligiendoTienda(true)}
+        onSuccess={(adminToken) => {
+          setPidiendoConfig(false);
+          setAdminTokenEfimero(adminToken);
+          setEligiendoTienda(true);
+        }}
       />
 
       <AdminPasswordGate
         visible={pidiendoSalida}
+        email={user?.email ?? terminalSession?.adminEmail ?? adminEmailKiosco}
         motivo="Para volver a la aplicación completa necesitás la contraseña del administrador."
         confirmar="Salir del tiqueador"
         onCancel={() => setPidiendoSalida(false)}
-        onSuccess={() => {
+        onSuccess={async (adminToken, adminUser) => {
+          if (terminalSession?.id) {
+            await revocarSesionTerminal(
+              terminalSession.id,
+              adminToken,
+            ).catch(() => undefined);
+          }
+          await clearTerminalSession();
+          await setTiqueadorAdminEmail(null);
+          await signInWithSession(adminToken, adminUser);
           setPidiendoSalida(false);
           onSalir?.();
         }}
