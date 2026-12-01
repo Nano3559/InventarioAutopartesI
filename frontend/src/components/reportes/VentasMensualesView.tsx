@@ -81,12 +81,12 @@ export function VentasMensualesView({ selectedYear }: VentasMensualesViewProps) 
 
       {/* Gráfico de Barras Mensuales */}
       <div className="monthly-bars-grid">
-        {data.map((item) => {
+        {data.map((item, idx) => {
           const heightPercent = maxTotal > 0 ? (item.total / maxTotal) * 100 : 0;
           const isZero = item.total === 0;
 
           return (
-            <div key={item.mes} className="month-bar-col">
+            <div key={`${item.mes}-${idx}`} className="month-bar-col">
               {!isZero && (
                 <span className="month-bar-amount">
                   {(item.total / 1000).toFixed(1)}k
@@ -111,8 +111,8 @@ export function VentasMensualesView({ selectedYear }: VentasMensualesViewProps) 
 
       {/* Resumen Detallado en Tabla */}
       <div style={{ marginTop: '1.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
-        {data.filter((d) => d.total > 0).map((d) => (
-          <div key={d.mes} style={{ padding: '0.75rem', background: 'var(--bg-alt)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
+        {data.filter((d) => d.total > 0).map((d, idx) => (
+          <div key={`${d.mes}-${idx}`} style={{ padding: '0.75rem', background: 'var(--bg-alt)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-strong)' }}>{d.nombreMes}</span>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.25rem' }}>
               <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#38bdf8', fontFamily: 'monospace' }}>
