@@ -28,6 +28,8 @@ interface TiendaSelectorProps {
   visible: boolean;
   /** Tienda ya configurada en esta tablet, para marcarla en la lista. */
   seleccionadaId?: number | null;
+  /** Token explícito (p. ej. token efímero de admin en modo kiosco). */
+  token?: string | null;
   onCancel: () => void;
   onSelect: (tienda: Location) => void;
 }
@@ -42,6 +44,7 @@ interface TiendaSelectorProps {
 export default function TiendaSelector({
   visible,
   seleccionadaId,
+  token: tokenProp,
   onCancel,
   onSelect,
 }: TiendaSelectorProps) {
@@ -52,12 +55,12 @@ export default function TiendaSelector({
     setTiendas(null);
     setError(null);
     try {
-      const token = await getToken();
+      const token = tokenProp ?? (await getToken());
       setTiendas(await getTiendas(token ?? undefined));
     } catch {
       setError('No se pudo leer la lista de tiendas.');
     }
-  }, []);
+  }, [tokenProp]);
 
   useEffect(() => {
     if (visible) void cargar();
