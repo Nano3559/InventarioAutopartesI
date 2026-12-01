@@ -149,7 +149,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onCloseMobile }: SidebarP
           to: '/busqueda-imagen',
           label: 'Búsqueda por Imagen',
           icon: <Camera size={18} />,
-          roles: ['admin', 'tienda', 'inventario'],
+          roles: ['tienda', 'inventario'],
         },
       ],
     },
