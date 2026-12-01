@@ -466,12 +466,20 @@ export function SalesPage() {
                   const locationStock = getProductStock(product);
                   const outOfStock = locationStock <= 0;
                   return (
-                    <button
+                    <div
                       key={product.id}
+                      role="button"
+                      tabIndex={outOfStock ? -1 : 0}
+                      aria-disabled={outOfStock}
                       className="product-card"
                       onClick={() => !outOfStock && handleAddToCart(product)}
+                      onKeyDown={(e) => {
+                        if (!outOfStock && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          handleAddToCart(product);
+                        }
+                      }}
                       title={`${product.producto} - ${product.marca} ${product.modelo}`}
-                      disabled={outOfStock}
                       style={outOfStock ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
                     >
                       <div className="product-card-image">
@@ -542,7 +550,7 @@ export function SalesPage() {
                             <ClipboardList size={14} />
                           </button>
                         )}
-                    </button>
+                    </div>
                   );
                 })
               )}
