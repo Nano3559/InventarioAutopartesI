@@ -85,6 +85,52 @@ export const SIN_CONEXION =
   'No se pudo conectar con el servidor. Revisá tu conexión: si es el primer uso del día, ' +
   'el servidor puede estar despertando y tardar hasta un minuto. Intentá de nuevo.';
 
+const TIEMPO_AGOTADO =
+  'El servidor tardó demasiado en responder. Revisá tu conexión e intentá de nuevo.';
+
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+let onUnauthorizedHandler: (() => void) | null = null;
+
+/** Registra el callback global para cerrar sesión cuando una petición autenticada recibe 401. */
+export function setOnUnauthorized(handler: (() => void) | null): void {
+  onUnauthorizedHandler = handler;
+}
+
+function notificarNoAutorizado(status: number, token?: string | null): void {
+  if (status === 401 && token && onUnauthorizedHandler) {
+    onUnauthorizedHandler();
+  }
+}
+
+async function fetchConTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const callerSignal = options.signal;
+  const onCallerAbort = () => controller.abort();
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  }
+}
+
 /**
  * Despierta al backend si está dormido, sin esperar respuesta.
  *
@@ -93,7 +139,7 @@ export const SIN_CONEXION =
  * por timeout no pasa nada: el objetivo es abrir la conexión, no leer datos.
  */
 export function despertarServidor(): void {
-  fetch(config.apiUrl).catch(() => undefined);
+  fetchConTimeout(config.apiUrl, {}, 10_000).catch(() => undefined);
 }
 
 /**
@@ -102,7 +148,7 @@ export function despertarServidor(): void {
  * Render (plan free) duerme a los 15 min y el primer request tarda ~52.7 s. El
  * timeout de red del teléfono (10 s en Android) corta antes y la petición real
  * moriría con `SIN_CONEXION` aunque el servidor esté por responder. Este polling
- * con `GET /api` repite hasta que llegue cualquier respuesta (aun 404 cuenta como
+ * con `GET /api` repite hasta que llegue una respuesta no-5xx (aun 404 cuenta como
  * "está vivo") o hasta `maxEsperaMs`. Es una GET idempotente: reintentar no
  * duplica nada, a diferencia de un `POST` de marcaje.
  */
@@ -110,8 +156,8 @@ export async function esperarServidorVivo(maxEsperaMs = 90_000): Promise<boolean
   const inicio = Date.now();
   for (;;) {
     try {
-      const res = await fetch(config.apiUrl);
-      if (res.status >= 200 && res.status < 600) return true;
+      const res = await fetchConTimeout(config.apiUrl, {}, 10_000);
+      if (res.status >= 200 && res.status < 500) return true;
     } catch {
       // sigue dormido o arrancando: se reintenta.
     }
@@ -124,6 +170,7 @@ export async function request<T>(
   path: string,
   options: RequestInit = {},
   token?: string | null,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<T> {
   const isFormData = options.body instanceof FormData;
   const headers: Record<string, string> = {
@@ -138,12 +185,16 @@ export async function request<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${config.apiUrl}${path}`, { ...options, headers });
-  } catch {
+    response = await fetchConTimeout(`${config.apiUrl}${path}`, { ...options, headers }, timeoutMs);
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError(TIEMPO_AGOTADO, 0);
+    }
     throw new ApiError(SIN_CONEXION, 0);
   }
 
   if (!response.ok) {
+    notificarNoAutorizado(response.status, token);
     let payload: (ErrorPayload & ApiErrorExtras) | undefined;
     try {
       payload = (await response.json()) as ErrorPayload & ApiErrorExtras;
@@ -201,6 +252,7 @@ export function requestForm<T>(
         resolve(payload as T);
         return;
       }
+      notificarNoAutorizado(xhr.status, token);
       reject(apiErrorDesde(xhr.status, payload));
     };
 
@@ -276,6 +328,7 @@ export function requestFormConProgreso<T>(
         resolve(payload as T);
         return;
       }
+      notificarNoAutorizado(xhr.status, token);
       reject(apiErrorDesde(xhr.status, payload));
     };
 
