@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dataset', type=Path, default=ROOT / 'dataset_entrenamiento.csv')
+    parser.add_argument('--dataset', type=Path, default=ROOT / 'notebooks' / 'dataset_entrenamiento.csv')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'backend' / 'models')
     args = parser.parse_args()
     df = pd.read_csv(args.dataset, encoding='utf-8-sig')

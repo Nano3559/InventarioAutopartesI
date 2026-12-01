@@ -39,7 +39,14 @@ export class DevolucionesService {
       .createQueryBuilder('d')
       .leftJoinAndSelect('d.product', 'product')
       .leftJoinAndSelect('d.location', 'location')
-      .leftJoinAndSelect('d.usuario', 'usuario')
+      .leftJoin('d.usuario', 'usuario')
+      .addSelect([
+        'usuario.id',
+        'usuario.nombre',
+        'usuario.apellido',
+        'usuario.email',
+        'usuario.rol',
+      ])
       .leftJoinAndSelect('d.venta', 'venta')
       .orderBy('d.id', 'DESC');
     if (user?.rol === 'tienda' && user.tiendaId) {

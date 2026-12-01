@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, IsNull, Not } from 'typeorm';
+import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { User } from '../entities/user.entity';
 import { FaceService } from '../face/face.service';
@@ -37,9 +37,10 @@ export class UsersService {
    * ruta del objeto en el bucket privado, no una URL pública.
    */
   private seguro(user: User) {
-    const { password, embedding, ...rest } = user;
+    const { password, embedding, facePhoto, ...rest } = user;
     void password;
     void embedding;
+    void facePhoto;
     return { ...rest, nombreCompleto: nombreCompleto(user) };
   }
 
@@ -94,7 +95,11 @@ export class UsersService {
       eliminarEmbedding?: boolean;
     },
   ) {
-    const user = await this.repo().findOne({ where: { id } });
+    const user = await this.repo()
+      .createQueryBuilder('u')
+      .addSelect('u.facePhoto')
+      .where('u.id = :id', { id })
+      .getOne();
     if (!user) throw new NotFoundException('Usuario no encontrado');
     if (data.rol && !USER_ROLES.includes(data.rol as UserRole)) {
       throw new BadRequestException('Rol inválido');
@@ -136,7 +141,11 @@ export class UsersService {
   }
 
   async remove(id: number) {
-    const user = await this.repo().findOne({ where: { id } });
+    const user = await this.repo()
+      .createQueryBuilder('u')
+      .addSelect('u.facePhoto')
+      .where('u.id = :id', { id })
+      .getOne();
     if (!user) throw new NotFoundException('Usuario no encontrado');
     if (user.rol === 'admin' && user.activo) {
       await this.assertOtroAdminActivo(user.id);
@@ -169,6 +178,7 @@ export class UsersService {
 
     const exactos = await repo
       .createQueryBuilder('u')
+      .addSelect(['u.embedding', 'u.facePhoto'])
       .where('u.nombre ILIKE :nombre', { nombre })
       .andWhere('u.apellido ILIKE :apellido', { apellido })
       .getMany();
@@ -181,6 +191,7 @@ export class UsersService {
     // intento dejaba esta búsqueda muerta, porque 'Brian Admin' ILIKE 'Brian' es falso.
     const candidatos = await repo
       .createQueryBuilder('u')
+      .addSelect(['u.embedding', 'u.facePhoto'])
       .where('u.nombre ILIKE :parcial', {
         parcial: `%${escaparLike(nombre)}%`,
       })
@@ -277,9 +288,11 @@ export class UsersService {
           `El campo "usuarioId" debe ser un número (se recibió "${idTexto}")`,
         );
       }
-      const encontrado = await this.repo().findOne({
-        where: { id: Number(idTexto) },
-      });
+      const encontrado = await this.repo()
+        .createQueryBuilder('u')
+        .addSelect(['u.embedding', 'u.facePhoto'])
+        .where('u.id = :id', { id: Number(idTexto) })
+        .getOne();
       if (!encontrado) {
         throw new NotFoundException(
           `No existe el usuario #${idTexto}. El registro facial solo funciona con personal ya creado en users.`,
@@ -383,10 +396,12 @@ export class UsersService {
    * de cada foto: el bucket `faces` es privado y nunca se expone una URL pública.
    */
   async listarRostros() {
-    const conRostro = await this.repo().find({
-      where: { embedding: Not(IsNull()) },
-      order: { id: 'ASC' },
-    });
+    const conRostro = await this.repo()
+      .createQueryBuilder('u')
+      .addSelect('u.facePhoto')
+      .where('u.embedding IS NOT NULL')
+      .orderBy('u.id', 'ASC')
+      .getMany();
     return Promise.all(
       conRostro.map(async (u) => ({
         id: u.id,

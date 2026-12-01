@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Camera,
   Upload,
@@ -234,15 +235,15 @@ export function SearchByImagePage() {
                       </div>
                     </div>
                     <div className="result-actions">
-                      <a
-                        href={`/inventario/${r.product.id}`}
+                      <Link
+                        to={`/inventario/${r.product.id}`}
                         className="btn-secondary"
                         title="Ver detalle"
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.45rem 0.75rem', fontSize: '0.82rem' }}
                       >
                         <Eye size={14} />
                         Ver
-                      </a>
+                      </Link>
                     </div>
                   </div>
                 ))}

@@ -44,7 +44,7 @@ export function AppRoutes() {
         <Route
           path="inventario"
           element={
-            <ProtectedRoute allowedRoles={['admin']}>
+            <ProtectedRoute allowedRoles={['admin', 'inventario']}>
               <InventoryPage />
             </ProtectedRoute>
           }

@@ -17,6 +17,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { salesService, type SaleResponse } from '../../services/sales.service';
+import { printHtmlSafely } from '../../utils/safePrint';
 import '../../styles/inventory.css';
 import '../../styles/sales.css';
 import '../../styles/dashboard.css';
@@ -88,12 +89,7 @@ export function HistorialVentasPage() {
   const handlePrintNota = async (saleId: number) => {
     try {
       const html = await salesService.getNotaVenta(saleId);
-      const printWindow = window.open('', '_blank');
-      if (printWindow) {
-        printWindow.document.write(html);
-        printWindow.document.close();
-        printWindow.print();
-      }
+      printHtmlSafely(html);
     } catch {
       showToast('Error al generar la nota de venta', 'error');
     }

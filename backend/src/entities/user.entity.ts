@@ -19,7 +19,7 @@ export class User {
   @Column({ unique: true })
   email: string;
 
-  @Column()
+  @Column({ select: false })
   password: string;
 
   @Column({ type: 'varchar' })
@@ -37,11 +37,11 @@ export class User {
   apellido: string | null;
 
   /** Vector de identidad facial (512 floats normalizados). Lo produce `FaceService` in-process; null = sin rostro registrado. */
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ type: 'jsonb', nullable: true, select: false })
   embedding: number[] | null;
 
   /** Ruta del objeto de la foto de referencia en el bucket privado `faces` (`user-<id>.jpg`), no una URL: las firmadas expiran. */
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true, select: false })
   facePhoto: string | null;
 
   @Column({ type: 'timestamp', nullable: true })

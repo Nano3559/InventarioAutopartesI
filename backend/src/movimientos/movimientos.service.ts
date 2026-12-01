@@ -29,15 +29,16 @@ export class MovimientosService {
       .leftJoinAndSelect('m.product', 'product')
       .leftJoinAndSelect('m.origen', 'origen')
       .leftJoinAndSelect('m.destino', 'destino')
-      .leftJoinAndSelect('m.usuario', 'usuario')
-      .orderBy('m.id', 'DESC');
-    // AUD3-SEG-011: la tienda solo ve movimientos donde participa su sede.
-    if (user?.rol === 'tienda' && user.tiendaId) {
-      qb.where('(m.origenId = :tiendaId OR m.destinoId = :tiendaId)', {
-        tiendaId: user.tiendaId,
-      });
-    }
-    return qb.getMany();
+      .leftJoin('m.usuario', 'usuario')
+      .addSelect([
+        'usuario.id',
+        'usuario.nombre',
+        'usuario.apellido',
+        'usuario.email',
+        'usuario.rol',
+      ])
+      .orderBy('m.id', 'DESC')
+      .getMany();
   }
 
   async create(

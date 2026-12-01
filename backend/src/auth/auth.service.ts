@@ -22,10 +22,12 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales inválidas');
     }
     const repo = this.dataSource.getRepository(User);
-    const user = await repo.findOne({
-      where: { email: email.trim().toLowerCase() },
-      relations: { tienda: true },
-    });
+    const user = await repo
+      .createQueryBuilder('u')
+      .leftJoinAndSelect('u.tienda', 'tienda')
+      .addSelect('u.password')
+      .where('u.email = :email', { email: email.trim().toLowerCase() })
+      .getOne();
     if (!user) throw new UnauthorizedException('Credenciales inválidas');
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) throw new UnauthorizedException('Credenciales inválidas');
@@ -74,9 +76,10 @@ export class AuthService {
    * biométrico, Ley 26935) nunca sale del backend.
    */
   safeUser(user: User) {
-    const { password, embedding, ...rest } = user;
+    const { password, embedding, facePhoto, ...rest } = user;
     void password;
     void embedding;
+    void facePhoto;
     return rest;
   }
 }

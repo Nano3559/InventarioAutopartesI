@@ -2,10 +2,12 @@ import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../context';
 import { useParams, useNavigate } from 'react-router-dom';
 import { productsService } from '../../services/products.service';
+import { locationsService } from '../../services/locations.service';
 import { salesService, type SaleInput, type SaleItemInput, type PaymentInput, type PaymentMethod, getPaymentMethods, formatCurrency } from '../../services/sales.service';
-import type { Product } from '../../types/product.types';
+import type { Product, LocationItem } from '../../types/product.types';
 import type { SaleResponse } from '../../services/sales.service';
 import { resolveImageUrl } from '../../api/client';
+import { printHtmlSafely } from '../../utils/safePrint';
 import { Search, ShoppingCart, Plus, Minus, Trash2, CreditCard, RotateCcw, CheckCircle2, AlertCircle, Loader2, X, Printer, UserPlus, Edit, ClipboardList } from 'lucide-react';
 import '../../styles/sales.css';
 
@@ -57,13 +59,26 @@ export function SalesPage() {
   const [clientErrors, setClientErrors] = useState<{ nombre?: string; ciNit?: string; celular?: string }>({});
 
   const paymentMethods = getPaymentMethods();
+  const [locations, setLocations] = useState<LocationItem[]>([]);
+  const [selectedLocationId, setSelectedLocationId] = useState<number | null>(user?.tiendaId ?? null);
+  const effectiveLocationId = user?.tiendaId ?? selectedLocationId;
 
   const getProductStock = (product: Product): number => {
-    if (user?.tiendaId && product.stockByLocation) {
-      return product.stockByLocation[user.tiendaId] ?? 0;
+    if (effectiveLocationId && product.stockByLocation) {
+      return product.stockByLocation[effectiveLocationId] ?? 0;
     }
-    return product.stockTotal ?? 0;
+    return 0;
   };
+
+  useEffect(() => {
+    if (user?.tiendaId) return;
+    locationsService.getLocations()
+      .then((locs) => {
+        const tiendas = locs.filter((l) => l.tipo === 'tienda');
+        setLocations(tiendas.length > 0 ? tiendas : locs);
+      })
+      .catch((err) => console.error('Error cargando sedes:', err));
+  }, [user?.tiendaId]);
 
   useEffect(() => {
     async function loadProducts() {
@@ -253,6 +268,10 @@ export function SalesPage() {
   };
 
   const handleSubmitSale = async () => {
+    if (!effectiveLocationId) {
+      showToast('Seleccioná una sede para registrar la venta', 'error');
+      return;
+    }
     if (!canSubmit) {
       showToast('Verifique que el total de pagos coincida con el total de la venta', 'error');
       return;
@@ -287,7 +306,7 @@ export function SalesPage() {
         requiereFactura,
         lugarEntrega: lugarEntrega.trim() || undefined,
         paraQuien: paraQuien.trim() || undefined,
-        locationId: user?.tiendaId ?? undefined,
+        locationId: effectiveLocationId,
       };
 
       let response: SaleResponse;
@@ -325,13 +344,7 @@ export function SalesPage() {
     if (!lastSaleId) return;
     try {
       const html = await salesService.getNotaVenta(lastSaleId);
-      const printWindow = window.open('', '_blank');
-      if (printWindow) {
-        printWindow.document.write(html);
-        printWindow.document.close();
-        printWindow.focus();
-        setTimeout(() => printWindow.print(), 500);
-      }
+      printHtmlSafely(html);
     } catch (err) {
       console.error('Error al generar nota de venta:', err);
       setError('Error al generar nota de venta');
@@ -377,6 +390,36 @@ export function SalesPage() {
       {success && (
         <div className="toast toast-success" role="alert">
           <CheckCircle2 size={20} /> <span>{success}</span>
+        </div>
+      )}
+
+      {!user?.tiendaId && (
+        <div style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.75rem 1rem', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+          <label htmlFor="pos-sede-select" style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+            Sede de venta *
+          </label>
+          <select
+            id="pos-sede-select"
+            value={selectedLocationId ?? ''}
+            onChange={(e) => {
+              const val = e.target.value ? Number(e.target.value) : null;
+              setSelectedLocationId(val);
+              setCart([]);
+            }}
+            style={{ padding: '0.45rem 0.75rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', minWidth: '220px' }}
+          >
+            <option value="">-- Seleccionar tienda --</option>
+            {locations.map((loc) => (
+              <option key={loc.id} value={loc.id}>
+                {loc.nombre}
+              </option>
+            ))}
+          </select>
+          {!effectiveLocationId && (
+            <span style={{ fontSize: '0.82rem', color: 'var(--warning, #d97706)' }}>
+              Elegí una sede para ver su stock disponible y registrar ventas.
+            </span>
+          )}
         </div>
       )}
 
