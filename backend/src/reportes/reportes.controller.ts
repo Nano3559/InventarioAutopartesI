@@ -14,9 +14,8 @@ export class ReportesController {
   constructor(private reportesService: ReportesService) {}
 
   @Get('dashboard')
-  @Roles('admin')
-  dashboard() {
-    return this.reportesService.dashboard();
+  dashboard(@CurrentUser() user: AuthUser) {
+    return this.reportesService.dashboard(user);
   }
 
   @Get('ventas')
