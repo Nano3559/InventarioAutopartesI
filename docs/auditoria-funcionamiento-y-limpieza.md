@@ -275,3 +275,87 @@ __pycache__/
 ### F. Criterio de cierre de esta revisión
 
 Un hallazgo funcional solo se cierra con una prueba del flujo afectado y evidencia de persistencia consistente; uno de limpieza, con `git ls-files`/búsqueda y checks del módulo; uno documental, contrastando nuevamente código, lockfiles, rutas y entidades. La eliminación de secretos o documentos sensibles exige rotación y revisión de historial, no únicamente `git rm`.
+
+---
+
+## Seguimiento independiente AUD-REV-04-20261201
+
+> **Fecha:** 01/12/2026
+>
+> **Base revisada:** `04a1e3ae6527e0f797d16002bc331013bc88d668`
+>
+> **Continuidad:** se anexa esta revisión sin borrar, reemplazar ni cambiar los dictámenes históricos de `AUD-REV-03`.
+
+### G. Estado funcional actualizado
+
+| ID | Estado actual | Evidencia resumida |
+| :--- | :--- | :--- |
+| **AUD3-FUN-001** | **Corregido parcialmente** | Inventario web ya admite el rol correcto y productos soporta paginación opcional; la búsqueda visual aún no aplica el umbral Hamming ≤10 anunciado. |
+| **AUD3-FUN-002** | **Corregido parcialmente** | Ventas usan transacciones y guardrails, pero importación trata el actor como admin y faltan pruebas concurrentes/idempotencia. |
+| **AUD3-FUN-003, 004** | **Corregido** | Flujo automático no envía `usuarioId` y se retiró el almacén local de carnets. |
+| **AUD3-FUN-005** | **Corregido parcialmente** | SCRFD/alineación es obligatoria y tiene unit tests; documentación se contradice y no hay prueba real de precisión/FAR/FRR. |
+| **AUD3-FUN-006** | **Corregido** | Kiosco permite orientación horizontal y usa diseño de dos paneles por dimensiones. |
+| **AUD3-FUN-007, 008** | **No verificable externamente** | Integraciones existen, pero no se probó disponibilidad actual de Render ni provisionamiento de artefactos de demanda. |
+| **AUD3-FUN-009** | **Corregido** | Ruta y sidebar de inventario aceptan `admin` e `inventario`. |
+| **AUD3-FUN-010, 011** | **Corregido parcialmente** | Web/mobile obligan sede y usan stock por sede; backend aún conserva fallback a ubicación 1 en create/import/preview. |
+| **AUD3-FUN-012** | **Corregido** | Búsqueda web usa navegación SPA y la sesión web se restaura mediante `/auth/me`. |
+| **AUD3-FUN-013** | **Pendiente** | No hay productores de notificaciones fuera del provider; la campana puede permanecer vacía. |
+| **AUD3-FUN-014** | **Corregido parcialmente** | Clientes centrales tienen timeout/401, pero persisten `fetch` directos y mobile consulta la raíz en vez de readiness. |
+| **AUD3-FUN-015** | **Corregido** | Cleartext Android solo se habilita en desarrollo u opt-in explícito. |
+| **AUD3-FUN-016, 017** | **Corregido parcialmente** | Carnets fueron retirados y consentimiento se persiste; Expo Web guarda tokens en `localStorage` y faltan revocación/finalidad/retención. |
+| **AUD3-FUN-018** | **Corregido** | Documentación y dependencias distinguen escaneo móvil con Expo Camera de generación bwip. |
+| **AUD3-FUN-019** | **Corregido parcialmente** | Movimientos/solicitudes son transaccionales; faltan pruebas de fallo intermedio y concurrencia. |
+| **AUD3-FUN-020, 021** | **Corregido** | Navegación a detalle/edición está conectada y permisos de detalle se ajustaron por rol. |
+| **AUD3-FUN-022** | **Corregido parcialmente** | 401 limpia sesión; no existe recuperación global equivalente para 403/cambio de capacidades. |
+| **AUD3-FUN-023** | **Corregido** | Imágenes usan resolver común y placeholder local, sin dependencia de `placehold.co`. |
+
+### H. Estado de limpieza actualizado
+
+| ID | Estado actual | Evidencia resumida |
+| :--- | :--- | :--- |
+| **AUD3-LIM-001** | **Corregido parcialmente** | Se retiraron varios archivos originales, pero `bd supabase.txt` continúa y los conteos históricos ya no describen HEAD. |
+| **AUD3-LIM-002** | **Regresión/Nuevo** | `node_modules/` raíz fue retirado, pero se versionó un venv mayor: 17.982 archivos bajo `notebooks/.venv-predictive/`. |
+| **AUD3-LIM-003, 004** | **Corregido** | Queda un notebook canónico y productor/consumidor coinciden en `notebooks/dataset_entrenamiento.csv`. |
+| **AUD3-LIM-005** | **Pendiente** | Permanecen referencias a spike Python eliminado y no todos los spikes/checks están clasificados consistentemente. |
+| **AUD3-LIM-006** | **Corregido** | `App.css`, `hero.png`, `react.svg` y `vite.svg` fueron retirados sin referencias. |
+| **AUD3-LIM-007** | **Corregido parcialmente** | `backend/uploads/` está desindexado; continúan README de plantilla y configuración local de herramienta móvil. |
+| **AUD3-LIM-008** | **Corregido** | `expo-web.log` ya no está rastreado y `*.log` está ignorado. |
+| **AUD3-LIM-009** | **No verificable externamente** | Secretos salieron de HEAD, pero siguen en historial, falta acreditar rotación y una contraseña histórica permanece reproducida en este documento. |
+| **AUD3-LIM-010** | **Pendiente** | `bd supabase.txt` mantiene 15 tablas frente a 18 entidades/tablas del esquema actual. |
+| **AUD3-LIM-011** | **Regresión/Nuevo** | La limpieza se dividió correctamente, pero `9db62fe7` volvió a introducir 17.983 artefactos ignorados/rastreados. |
+| **AUD3-LIM-012** | **Pendiente** | Siguen APIs/componentes sin consumidor visible: `PlaceholderPage`, `getLocation`, CRUD móvil y marcaje manual; deben clasificarse antes de borrar. |
+
+### I. Estado documental actualizado
+
+| ID | Estado actual | Evidencia resumida |
+| :--- | :--- | :--- |
+| **AUD3-DOC-001** | **Pendiente** | Las secciones históricas aún usan “exhaustivo”, “100% operativo” y “cero riesgo” sin matriz reproducible. |
+| **AUD3-DOC-002** | **Corregido parcialmente** | La sección principal describe SCRFD implementado, pero `AGENTS.md`, arquitectura y E2E conservan referencias a port pendiente/spike eliminado. |
+| **AUD3-DOC-003** | **Corregido parcialmente** | Manifiesto actual confirma 50 clases; la auditoría histórica aún dice 40 y la evidencia de nube sigue desactualizada/no repetida. |
+| **AUD3-DOC-004, 005** | **Corregido** | README incluye IA/notebooks y documenta correctamente Code128/Expo Camera. |
+| **AUD3-DOC-006** | **Corregido parcialmente** | `schema.sql` representa 18 entidades, pero arquitectura y `bd supabase.txt` divergen y no hay comparación automática. |
+| **AUD3-DOC-007** | **Corregido** | Índice y ambos informes están versionados y enlazados. |
+| **AUD3-DOC-008** | **Pendiente** | Continúan capas duplicadas de ubicaciones/devoluciones/solicitudes con consumidores repartidos. |
+
+### J. Regresiones funcionales y de limpieza nuevas
+
+| ID | Dictamen | Prioridad | Evidencia | Corrección requerida |
+| :--- | :--- | :--- | :--- | :--- |
+| **AUD4-FUN-001** | **La restauración de sesión móvil normal está rota.** Fuera del kiosco, `restoreSession()` también ejecuta `deleteToken()` y nunca llama `getToken()`/`auth.me()`. | Alta · P0 | `mobile/src/context/AuthContext.tsx:40-58` | Restaurar token y perfil para sesiones normales; borrar el JWT admin únicamente al activar kiosco. Probar reinicio en los cuatro roles. |
+| **AUD4-FUN-002** | **El sidebar web móvil no puede abrirse.** `mobile-open` se coloca en el wrapper, pero CSS exige la clase en `.app-sidebar`. | Alta · P1 | `frontend/src/layouts/MainLayout.tsx:21-28`; `frontend/src/styles/layout.css:388-399` | Aplicar la clase al aside o usar selector descendiente; probar teclado, overlay y breakpoints en navegador. |
+| **AUD4-FUN-003** | **El arnés E2E no tolera fallo de inicialización.** Sin conexión DB, `afterAll` intenta `app.close()` sobre `undefined`, ocultando el error raíz con ruido adicional. | Media · P1 QA | `backend/test/users.e2e-spec.ts:35`; `backend/test/movimientos.e2e-spec.ts:70`; `backend/test/devoluciones.e2e-spec.ts:68` | Hacer teardown condicional, usar DB efímera/credenciales CI y separar claramente fallo de infraestructura de aserciones. |
+| **AUD4-FUN-004** | **Notificaciones web no son plenamente operables por teclado.** Filas clicables usan `div` sin rol/tabIndex/tecla y el cierre carece de `aria-label`. | Media · P2 | `frontend/src/components/notifications/NotificationDrawer.tsx:88-95,138-153` | Usar botones o semántica/handlers equivalentes y verificar foco. |
+| **AUD4-FUN-005** | **Captura facial puede ejecutarse antes de `onCameraReady`.** Requiere prueba real en dispositivo SDK 57. | Media · P1 dispositivo | `mobile/src/components/FaceCamera.tsx:125-130,200-206` | Deshabilitar captura hasta readiness y probar permisos, reanudación y cámaras lentas. |
+| **AUD4-LIM-001** | **El gate de artefactos exceptúa exactamente el mayor artefacto.** La CI puede quedar verde con el venv rastreado. | Crítica · P0 | `.github/workflows/ci-artefactos.yml:16-23` | Eliminar la excepción y añadir patrones para venv, binarios, bytecode y modelos no autorizados. |
+| **AUD4-LIM-002** | **Scripts mobile no están conectados a GitHub Actions.** `typecheck` y `check:ci` existen, pero ningún workflow actual los invoca. | Alta · P1 | `mobile/package.json:40-41`; `.github/workflows/` | Añadir job con caché y Expo export; hacerlo requerido antes de merge. |
+
+### K. Evidencia de ejecución y conclusión
+
+- **Backend:** build aprobado; lint no mutante con 0 errores/8 warnings; 9 suites y 106 unit tests aprobados; `face:check` aprobado con entradas sintéticas.
+- **Backend E2E:** no verificable por autenticación PostgreSQL local; el comando agotó el tiempo durante reintentos y reveló el defecto de teardown indicado.
+- **Frontend:** build y oxlint aprobados; Vite advierte bundle JS de ~1,55 MB.
+- **Mobile:** typecheck y `expo export` aprobados para web/Android/iOS.
+- **AI service:** tests no ejecutados porque el host no dispone de Python; el venv rastreado no se consideró un runtime confiable.
+- **Índice Git:** `node_modules/`, `backend/uploads/`, logs y secretos señalados tienen cero archivos en HEAD; `notebooks/.venv-predictive/` contiene 17.982 archivos y domina el repositorio.
+
+**Conclusión:** la situación mejoró, pero la remediación sigue **parcial**. Antes de afirmar cierre deben corregirse las regresiones P0, ejecutarse E2E con una base controlada, repetir pruebas reales de dispositivo/producción y actualizar las contradicciones documentales sin borrar esta trazabilidad.
