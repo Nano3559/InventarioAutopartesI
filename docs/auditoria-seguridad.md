@@ -540,3 +540,105 @@ La salida del Ciclo 3 es una base candidata a revalidación y entrega, no una pr
 | **AUD3-SEG-049** | **Adjuntos de facturas en `/uploads/` son inaccesibles vía HTTP.** `CostosService` persiste `archivo = '/uploads/...'` en disco local, pero `main.ts` no sirve estáticos ni existe endpoint autenticado de descarga. | Alta · P1 | `backend/src/costos/costos.service.ts:100-108`; `backend/src/costos/costos.controller.ts:35-43`; `backend/src/main.ts:6-16` | Migrar almacenamiento a bucket privado (Supabase) y exponer descarga autenticada por rol (`admin`) con URL firmada o stream controlado. | `B-AUD-09` | Pendiente |
 | **AUD3-SEG-050** | **Falta cifrado a nivel de aplicación para `embedding` y evaluación formal FAR/FRR / *domain shift*.** Los vectores biométricos en `jsonb` no tienen cifrado de aplicación, no hay curva FAR/FRR que justifique el umbral `0.8` ni evaluación de *domain shift* de las clases Kaggle respecto al catálogo real. | Media · P1 | `backend/src/entities/user.entity.ts:39-41`; `backend/src/common/constants.ts`; `ai-service/README.md` | Evaluar cifrado de `embedding` en reposo, documentar medición FAR/FRR con rostros reales para calibrar el umbral y registrar alcance/limitaciones de clases del modelo de autopartes. | `B-AUD-04` / `B-AUD-10` | Pendiente |
 
+---
+
+## Seguimiento independiente AUD-REV-04-20261201
+
+> **Fecha:** 01/12/2026
+>
+> **Base revisada:** `04a1e3ae6527e0f797d16002bc331013bc88d668`
+>
+> **Relación con lo anterior:** esta revisión **continúa** `AUD-REV-03` y `AUD-PLAN-01`; no borra ni reescribe sus hallazgos. Los estados siguientes corresponden al código e índice Git observados en esta fecha.
+>
+> **Criterio:** un commit o PR no basta para cerrar un hallazgo; se inspeccionó la implementación y se ejecutaron verificaciones locales. Los estados históricos de las tablas anteriores se conservan como bitácora.
+
+### H.1 Resultado ejecutivo
+
+**No se subsanó todo.** Hay controles importantes ya implementados, pero permanecen riesgos de identidad, dependencias, concurrencia, biometría, configuración y cadena de suministro. Además se introdujo una regresión crítica de higiene: un entorno virtual completo quedó rastreado y fue exceptuado expresamente por la CI.
+
+| Estado al 01/12/2026 | Cantidad en `AUD3-SEG-001..050` | Interpretación |
+| :--- | ---: | :--- |
+| **Corregido** | 10 | Control inspeccionado y con evidencia local suficiente para el alcance del hallazgo. |
+| **Corregido parcialmente** | 27 | Existe mitigación, pero queda una ruta, condición, prueba o control requerido. |
+| **Pendiente** | 11 | El riesgo principal continúa. |
+| **No verificable externamente** | 2 | HEAD mejoró, pero rotación/purga histórica o infraestructura externa no se acreditan desde el repositorio. |
+
+### H.2 Matriz de revalidación de seguridad
+
+| IDs | Estado actual | Evidencia resumida del 01/12/2026 |
+| :--- | :--- | :--- |
+| **SEG-001, 002** | **Pendiente** | El resumen histórico y el uso de “CVSS” continúan sin corrección metodológica en este informe. |
+| **SEG-003** | **Corregido** | Campos sensibles con `select:false` y joins explícitos: `backend/src/entities/user.entity.ts:22-45`; prueba en `backend/src/sales/sales.service.spec.ts`. |
+| **SEG-004** | **Corregido parcialmente** | Hay guardrail costo/margen, pero la importación valida como rol fijo `admin`: `backend/src/sales/sales.service.ts:732-748`. |
+| **SEG-005** | **Corregido parcialmente** | Producción rechaza secreto ausente/corto/público (`backend/src/common/env.ts`); la rotación del secreto histórico no está acreditada y desarrollo conserva fallback deliberado. |
+| **SEG-006** | **Corregido parcialmente** | Excel limita 5 MiB y comprueba ZIP; faltan límites de complejidad/filas y validación real uniforme de facturas. |
+| **SEG-007** | **Corregido parcialmente** | JWT revalida usuario/rol/sede y soporta `tokenVersion`, pero ningún cambio de usuario invoca `revocarSesiones`; tokens antiguos sin claim siguen aceptándose. |
+| **SEG-008** | **Corregido parcialmente** | Helmet, CORS allowlist, throttler global y login 10/min existen; falta defensa por cuenta y prueba de abuso distribuido. |
+| **SEG-009** | **Corregido parcialmente** | Devoluciones usan transacción y trazabilidad; la suma acumulada previa no bloquea filas y admite carrera concurrente. |
+| **SEG-010** | **Pendiente** | Web y Expo Web aún guardan JWT en `localStorage`; notificaciones web persisten metadata arbitraria. |
+| **SEG-011** | **Pendiente** | Audits runtime: backend 1 crítica/7 altas/1 moderada; frontend 1 alta/1 moderada; mobile 1 crítica/2 altas/4 moderadas. `xlsx` continúa sin fix npm disponible. |
+| **SEG-012, 013** | **Corregido** | El kiosco ya no envía `usuarioId`; el bypass manual exige admin, flag y motivo. `mobile/src/storage/carnets.ts` fue retirado. |
+| **SEG-014** | **Corregido parcialmente** | Operaciones principales usan transacciones/bloqueos; quedan carrera de devolución, código `count()+1` e idempotencia de POST sin resolver. |
+| **SEG-015** | **Corregido** | Detalle, nota y edición validan sede/actor en backend. |
+| **SEG-016** | **Corregido parcialmente** | Backend escapa HTML y frontend imprime en iframe saneado; falta una prueba E2E de todos los contextos de impresión. |
+| **SEG-017** | **No verificable externamente** | Los secretos fueron retirados de HEAD, pero siguen en historial y no hay evidencia versionada de rotación/revocación. |
+| **SEG-018** | **Pendiente** | El reconocimiento acepta una fotografía estática; no hay liveness ni protección anti-replay. |
+| **SEG-019** | **Corregido parcialmente** | Facturas nuevas usan bucket privado y Excel tiene límites básicos; falta validar contenido real y complejidad. |
+| **SEG-020** | **Corregido parcialmente** | Producción cae a `DB_SYNC=false`, pero entornos no productivos o mal etiquetados aún caen a `true`. |
+| **SEG-021** | **Pendiente** | TLS de PostgreSQL conserva `rejectUnauthorized=false` por defecto. |
+| **SEG-022** | **Corregido parcialmente** | `ValidationPipe` global está endurecido, pero varios controllers aún reciben `any`/interfaces sin DTO runtime; lint muestra 8 warnings relacionados. |
+| **SEG-023** | **Corregido parcialmente** | Se almacena consentimiento y se borra la foto al quitar rostro/usuario; falta retención integral, backups, anonimización y compensación transaccional. |
+| **SEG-024** | **Corregido** | Sesión terminal limitada, ligada a sede, expirable y revocable; no conserva el JWT admin. |
+| **SEG-025** | **Corregido parcialmente** | Productos e IA decodifican formato real; rostro/asistencia aún parten de MIME declarado y no comparten política de re-encode/píxeles. |
+| **SEG-026** | **No verificable externamente** | `backend/uploads/` tiene cero archivos rastreados; no se acredita purga/clasificación de documentos históricos. |
+| **SEG-027** | **Corregido parcialmente** | `schema.sql` mejoró, pero `docs/arquitectura.md` y `bd supabase.txt` siguen divergentes; no hay gate de drift. |
+| **SEG-028** | **Pendiente** | No existe inventario automatizado que demuestre 401/403 por ruta/rol y la afirmación histórica absoluta permanece. |
+| **SEG-029** | **Corregido parcialmente** | Hay liveness/readiness de BD; no cubre storage, modelos biométricos/demanda ni FastAPI. |
+| **SEG-030** | **Pendiente** | Eliminar una factura no modela anulación contable ni revierte inventario/costos. |
+| **SEG-031** | **Corregido parcialmente** | El seed tiene barrera y no imprime claves en producción, pero mantiene contraseñas previsibles y habilitación por flag. |
+| **SEG-032** | **Corregido** | Dinero migrado a `numeric` con transformers en ventas, ítems y pagos. |
+| **SEG-033** | **Corregido parcialmente** | Costos/precios y reportes sensibles se restringieron; falta matriz canónica y persisten accesos operativos amplios. |
+| **SEG-034** | **Pendiente** | Registro facial sube la foto antes de guardar la entidad y no compensa un fallo de BD. |
+| **SEG-035** | **Corregido parcialmente** | Ya no expone rutas/errores crudos; todavía revela bucket y `reindex` carece de auditoría/autorización reforzada. |
+| **SEG-036** | **Corregido parcialmente** | Se verifican SHA-256 y tamaño, pero las URLs aún apuntan a `resolve/main`, no a una revisión inmutable. |
+| **SEG-037** | **Corregido parcialmente** | Productos admite máximo 100 si se pagina, pero sin `limit` devuelve todo; ventas/devoluciones siguen sin paginación uniforme. |
+| **SEG-038** | **Corregido parcialmente** | Vercel define CSP/cabeceras, pero usa estilo `unsafe-inline`, no se verificó despliegue y el tooling mantiene avisos. |
+| **SEG-039** | **Corregido parcialmente** | Nest limita por usuario; FastAPI solo exige API key bajo `RENDER=true` y el proxy permite clave vacía. |
+| **SEG-040** | **Corregido parcialmente** | El cliente central bloquea otro origen y centraliza 401/timeout; permanecen `fetch` directos con contratos distintos. |
+| **SEG-041** | **Pendiente** | Dataset conserva `license:null`; no se acreditan derechos de uso/redistribución. |
+| **SEG-042** | **Corregido parcialmente** | Reset requiere flags, pero no valida host/base compartida y el datasource del seed conserva `synchronize:true`. |
+| **SEG-043** | **Corregido parcialmente** | Marcaje manual exige admin/motivo y atribuye actor; falta reautenticación/evento inmutable y `confirmarManual()` no exige motivo. |
+| **SEG-044, 045** | **Corregido** | `/auth/me` responde 401 para usuario ausente/inactivo; asistencia usa rango de día Bolivia independiente del TZ. |
+| **SEG-046** | **Corregido parcialmente** | Marcaje manual valida sede y homónimos exactos generan conflicto; se conserva búsqueda parcial tolerante por nombre como alternativa. |
+| **SEG-047, 048** | **Corregido** | Ajustes de stock registran auditoría, se protege el último admin activo y el fallback de puerto solo se habilita explícitamente en desarrollo. |
+| **SEG-049** | **Corregido parcialmente** | Nuevas facturas usan bucket privado y URL firmada; registros antiguos `/uploads/` conservan compatibilidad con una ruta no servida. |
+| **SEG-050** | **Pendiente** | No hay cifrado de aplicación del embedding ni evaluación FAR/FRR y *domain shift* con evidencia real. |
+
+### H.3 Regresiones y hallazgos nuevos
+
+| ID | Dictamen | Severidad / prioridad | Evidencia | Acción requerida |
+| :--- | :--- | :--- | :--- | :--- |
+| **AUD4-SEG-001** | **Entorno virtual completo rastreado y deliberadamente omitido por CI.** Hay 17.982 archivos bajo `notebooks/.venv-predictive/` (~435,6 MB), incluidos `.pyc`, DLL/PYD/EXE y 152 ONNX. El gate filtra esa ruta antes de buscar artefactos. | Crítica · P0 | `notebooks/.gitignore:1`; `.github/workflows/ci-artefactos.yml:16-23`; commit de introducción `9db62fe7` | Desindexar el entorno sin borrar el entorno local del desarrollador, eliminar la excepción CI y hacer fallar el gate ante cualquier venv/pyc/binario equivalente. Evaluar reescritura del historial por tamaño y exposición. |
+| **AUD4-SEG-002** | **Importación Excel omite la política de precio por rol.** La previsualización llama `validarPrecioVenta(..., 'admin')` para cualquier actor. | Alta · P0 integridad | `backend/src/sales/sales.service.ts:732-748` | Propagar rol/actor real hasta preview e importación; exigir motivo auditable para excepciones admin y añadir pruebas por rol. |
+| **AUD4-SEG-003** | **La revocación por `tokenVersion` quedó incompleta.** Existe el método, pero cambios de contraseña/rol/estado o baja no lo invocan; tokens legacy sin claim se aceptan. | Alta · P0 | `backend/src/auth/auth.service.ts:59-71`; `backend/src/auth/jwt.strategy.ts:78-85`; ausencia de consumidores de `revocarSesiones` | Incrementar versión en cambios sensibles y logout administrativo, definir migración/rechazo de tokens legacy y probar revocación. |
+| **AUD4-SEG-004** | **Nuevas alertas runtime permanecen en los tres lockfiles.** El snapshot del 01/12/2026 incluye críticas en backend/mobile y altas en los tres módulos. | Crítica · P0 triage | `npm audit --omit=dev --json` en `backend/`, `frontend/`, `mobile/` | Actualizar fixes compatibles, evaluar explotabilidad por plataforma y documentar excepción temporal de `xlsx` si no puede sustituirse de inmediato. |
+| **AUD4-SEG-005** | **La CI de artefactos da una señal verde engañosa.** Además de exceptuar el venv, solo compara nombres/extensiones y no escanea contenido ni historial. | Alta · P1 | `.github/workflows/ci-artefactos.yml:16-23` | Retirar excepciones, cubrir `.venv`, modelos/binarios y ejecutar un escáner de secretos con baseline/revocación documentada. |
+| **AUD4-SEG-006** | **Una credencial histórica continúa reproducida en un informe versionado.** Aunque el archivo fuente fue retirado de HEAD, el valor permanece legible en la auditoría anterior. | Alta · P0 | `docs/auditoria-funcionamiento-y-limpieza.md:58` | Rotar/revocar primero; después sanear historial y acordar con el docente una fe de erratas que preserve trazabilidad sin conservar el secreto literal. No volver a copiar su valor. |
+
+### H.4 Verificaciones ejecutadas
+
+| Módulo | Comando | Resultado |
+| :--- | :--- | :--- |
+| Backend | `npm.cmd run build` | **Pasa**. |
+| Backend | `npx.cmd eslint "{src,apps,libs,test}/**/*.ts"` | **Pasa con 0 errores y 8 warnings**; se usó la variante sin `--fix` para no modificar código durante la auditoría. |
+| Backend | `npm.cmd test -- --runInBand` | **Pasa: 9 suites, 106 tests**. |
+| Backend facial | `npm.cmd run face:check` | **Pasa** contrato ArcFace sintético; no demuestra SCRFD ni precisión con personas reales. |
+| Backend E2E | `npm.cmd run test:e2e -- --runInBand` | **No verificable en este entorno**: PostgreSQL rechazó las credenciales locales; el teardown además intenta `app.close()` tras inicialización fallida. No se contabiliza como prueba aprobada. |
+| Frontend | `npm.cmd run build`; `npm.cmd run lint` | **Pasan**. Build advierte bundle JS de ~1,55 MB (>500 kB). |
+| Mobile | `npm.cmd run typecheck`; `npm.cmd run check:ci` | **Pasan**; Expo exportó web, Android e iOS. |
+| AI service | `python -m pytest -q` | **No ejecutable**: no hay runtime Python disponible en el entorno; la presencia del venv versionado no lo convierte en un entorno confiable. |
+
+### H.5 Dictamen de cierre
+
+La remediación es **parcial**. El sistema compila y las pruebas unitarias disponibles pasan, pero no debe declararse “todo corregido” ni cerrar `AUD-PLAN-01` mientras existan `AUD4-SEG-001..006`, dependencias críticas/altas, liveness ausente, revocación incompleta, TLS permisivo, carreras financieras y pruebas E2E no ejecutadas contra una base controlada. El siguiente gate debe comenzar por desindexar el venv, corregir precio/importación y revocación JWT, actualizar dependencias y repetir E2E en una base efímera.
+
